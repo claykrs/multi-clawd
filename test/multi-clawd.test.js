@@ -653,3 +653,54 @@ test("delegating works like the Agent tool: an agent type and a model, on anothe
   assert.match(tasks[0].result, /--agent reviewer --model sonnet/);
   assert.throws(() => crew.createTask(repo, { prompt: "x", agentType: "a b; rm -rf /" }), /isn't an agent type name/);
 });
+
+test("move copies this folder's latest chat into another account, ready to --resume", async () => {
+  const { profiles, paths } = await load();
+  const chats = await import("../src/chats.js");
+  profiles.add("work");
+  const dir = makeRepo();
+  const key = chats.projectKey(dir);
+  assert.match(key, /^[A-Za-z0-9-]+$/);
+  const folder = path.join(main, "projects", key);
+  fs.mkdirSync(path.join(folder, "new-chat", "subagents"), { recursive: true });
+  fs.writeFileSync(path.join(folder, "old-chat.jsonl"), "{}\n");
+  fs.utimesSync(path.join(folder, "old-chat.jsonl"), new Date(2020, 0, 1), new Date(2020, 0, 1));
+  fs.writeFileSync(path.join(folder, "new-chat.jsonl"), '{"hello":1}\n');
+  fs.writeFileSync(path.join(folder, "new-chat", "subagents", "a.jsonl"), "{}\n");
+
+  assert.equal(chats.moveChat({ from: "main", to: "work", dir }), "new-chat");
+  const target = path.join(paths.codeDir("work"), "projects", key);
+  assert.equal(fs.readFileSync(path.join(target, "new-chat.jsonl"), "utf8"), '{"hello":1}\n');
+  assert.ok(fs.existsSync(path.join(target, "new-chat", "subagents", "a.jsonl")));
+  assert.ok(fs.existsSync(path.join(folder, "new-chat.jsonl"))); // the original stays
+  assert.throws(() => chats.moveChat({ from: "work", to: "work", dir }), /already on that account/);
+  assert.throws(() => chats.moveChat({ from: "main", to: "work", dir: makeRepo() }), /no chat in/);
+
+  const out = execFileSync(process.execPath, [path.join(here, "..", "bin", "multi-clawd.js"), "move", "work", "--no-open"], { cwd: dir, encoding: "utf8" });
+  assert.match(out, /claude-work --resume new-chat/);
+});
+
+test("clean removes finished agents' worktrees, branches and records, and keeps unmerged work", async () => {
+  crewSetup();
+  const crew = await import("../src/crew.js");
+  const repo = crew.repoAt(makeRepo());
+  const merged = crew.launch(crew.createTask(repo, { prompt: "merge me", account: "main" }));
+  const left = crew.launch(crew.createTask(repo, { prompt: "leave me", account: "main" }));
+  await crew.wait(repo, [merged.id, left.id], { timeoutMs: 30000, pollMs: 200 });
+  assert.equal(crew.merge(repo, merged.id).ok, true);
+  // an old-style account worktree that's fully merged
+  execFileSync("git", ["worktree", "add", "-q", "-b", "clawd/alt", path.join(path.dirname(repo.main), "game.alt")], { cwd: repo.main });
+
+  const out = crew.clean(repo);
+  assert.deepEqual(out.kept.map((t) => t.id), [left.id]);
+  assert.ok(fs.existsSync(left.worktree));
+  assert.equal(crew.listTasks(repo).map((t) => t.id).join(), left.id); // the merged task's record is gone
+  const branches = execFileSync("git", ["branch", "--format=%(refname:short)"], { cwd: repo.main, encoding: "utf8" });
+  assert.doesNotMatch(branches, /clawd\/alt/);
+  assert.match(branches, new RegExp(left.branch));
+
+  const everything = crew.clean(repo, { all: true });
+  assert.equal(everything.kept.length, 0);
+  assert.ok(!fs.existsSync(left.worktree));
+  assert.equal(crew.listTasks(repo).length, 0);
+});

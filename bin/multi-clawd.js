@@ -14,6 +14,7 @@ import { c, hex, pick, table } from "../src/ui.js";
 import * as repos from "../src/repo.js";
 const { sameDir } = repos;
 import * as crew from "../src/crew.js";
+import { moveChat } from "../src/chats.js";
 import { parseLine, runAgent } from "../src/agent.js";
 import { LEAD_PROMPT, serve } from "../src/mcp.js";
 import { migrateFromClaudeAlts } from "../src/migrate.js";
@@ -76,6 +77,10 @@ async function main(argv) {
       return run(rest[0], rest.slice(1));
     case "goal":
       return goal(rest);
+    case "move":
+      return move(rest, flags);
+    case "clean":
+      return clean(flags);
     case "lead":
       throw new Error(`The lead now lives in your chats: run /multi-clawd in any Claude Code chat. For unattended work: multi-clawd goal "..."`);
     case "crew":
@@ -403,6 +408,40 @@ async function watch(id) {
     await new Promise((r) => setTimeout(r, 500));
   }
   console.log(`\n${task.status === "done" ? c.green("✓") : c.yellow("!")} ${task.id} is ${task.status}.${task.error ? ` ${task.error}` : ""}`);
+}
+
+// multi-clawd move <to> [--from <account>] [--id <session>]: continue this
+// folder's latest chat on another account
+function move(rest, flags) {
+  let to = null;
+  let from = "main";
+  let id = null;
+  for (let i = 0; i < rest.length; i++) {
+    if (rest[i] === "--from") from = rest[++i];
+    else if (rest[i] === "--id") id = rest[++i];
+    else if (!rest[i].startsWith("--")) to = rest[i];
+  }
+  if (!to) throw new Error("Which account should continue the chat? For example: multi-clawd move work");
+  for (const name of [to, from]) {
+    if (name !== "main" && !needProfile(name).code) throw new Error(`Profile "${name}" has no Claude Code part.`);
+  }
+  const session = moveChat({ from, to, dir: process.cwd(), id });
+  ok(`Copied ${from}'s chat ${c.dim(session)} to ${c.bold(to)}. It stays on ${from} too.`);
+  if (flags.has("--no-open")) return console.log(`Continue it with: ${c.cyan(`${to === "main" ? "claude" : `claude-${to}`} --resume ${session}`)}`);
+  return run(to, ["--resume", session]);
+}
+
+async function clean(flags) {
+  const repo = needRepo();
+  const all = flags.has("--all");
+  if (all && !(await confirm("Remove every agent's worktree and branch, including work that was never merged?", flags))) return console.log("Nothing removed.");
+  const out = crew.clean(repo, { all });
+  const n = (k, one, many) => `${out[k]} ${out[k] === 1 ? one : many}`;
+  ok(`Removed ${n("worktrees", "worktree", "worktrees")}, ${n("branches", "branch", "branches")} and ${n("records", "task record", "task records")}.`);
+  if (out.kept.length) {
+    console.log(c.dim(`  Kept ${out.kept.length} with work that isn't merged: ${out.kept.map((t) => `${t.id} (${t.status})`).join(", ")}.`));
+    console.log(c.dim(`  Have the lead merge or discard them, or remove everything with: multi-clawd clean --all`));
+  }
 }
 
 function runDoctor(fix) {

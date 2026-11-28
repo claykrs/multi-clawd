@@ -307,6 +307,46 @@ function removeWorktree(repo, task) {
   tryGit(repo.main, "branch", "-D", task.branch);
 }
 
+// Tidy up after the crew: worktrees, branches and records of tasks that are
+// merged or thrown away, merged leftovers from older versions, and git's own
+// stale worktree entries. Unmerged work is kept unless `all`. Running tasks
+// are never touched.
+export function clean(repo, { all = false } = {}) {
+  const out = { worktrees: 0, branches: 0, records: 0, kept: [] };
+  const head = git(repo.top, "rev-parse", "HEAD");
+  const merged = (branch) => tryGit(repo.main, "merge-base", "--is-ancestor", branch, head) !== null;
+  for (const task of listTasks(repo)) {
+    if (task.status === "running" || task.status === "queued") continue;
+    const finished = task.status === "merged" || task.status === "discarded";
+    if (!finished && !all) {
+      if (fs.existsSync(task.worktree)) out.kept.push(task);
+      continue;
+    }
+    if (fs.existsSync(task.worktree)) out.worktrees++;
+    if (tryGit(repo.main, "rev-parse", "--verify", "--quiet", task.branch) !== null) out.branches++;
+    removeWorktree(repo, task);
+    fs.rmSync(task.dir, { recursive: true, force: true });
+    out.records++;
+  }
+  // worktrees from older versions (clawd/<account>) and crew branches with no task
+  const known = new Set(listTasks(repo).map((t) => t.branch));
+  const lines = (tryGit(repo.main, "worktree", "list", "--porcelain") || "").split(/\r?\n/);
+  let dir = null;
+  for (const line of lines) {
+    if (line.startsWith("worktree ")) dir = line.slice(9);
+    const branch = line.startsWith("branch refs/heads/") ? line.slice(18) : null;
+    if (branch && (branch.startsWith("clawd/") || (branch.startsWith("crew/") && !known.has(branch))) && (all || merged(branch))) {
+      if (tryGit(repo.main, "worktree", "remove", "--force", dir) !== null) out.worktrees++;
+    }
+  }
+  tryGit(repo.main, "worktree", "prune");
+  for (const branch of (tryGit(repo.main, "for-each-ref", "--format=%(refname:short)", "refs/heads/clawd/", "refs/heads/crew/") || "").split(/\r?\n/).filter(Boolean)) {
+    if (known.has(branch) || !(all || merged(branch))) continue;
+    if (tryGit(repo.main, "branch", "-D", branch) !== null) out.branches++;
+  }
+  return out;
+}
+
 export function commitLeftovers(dir, message) {
   if (!fs.existsSync(dir) || !tryGit(dir, "status", "--porcelain")) return false;
   git(dir, "add", "-A");
