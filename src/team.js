@@ -15,11 +15,11 @@ import os from "node:os";
 import path from "node:path";
 import { isMac, isWindows } from "./paths.js";
 
-function git(cwd, ...args) {
+export function git(cwd, ...args) {
   return execFileSync("git", args, { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }).trim();
 }
 
-function tryGit(cwd, ...args) {
+export function tryGit(cwd, ...args) {
   try {
     return git(cwd, ...args);
   } catch {

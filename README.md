@@ -55,6 +55,33 @@ The commands work in PowerShell, cmd and Git Bash on Windows, and in zsh and bas
 
 <p align="center"><img src="docs/list.svg" alt="claude-alts list"></p>
 
+## One account leads, the others are its agents
+
+Start a lead in your project, and it can hand pieces of the work to your other accounts. They work in parallel, each on its own copy of the project and its own usage limit, while the lead reviews and merges their work.
+
+```powershell
+cd my-game
+claude-alts lead                       # chat with the lead, like normal Claude Code
+claude-alts lead --as work             # let another account lead
+claude-alts lead --goal "add a shop with tests"   # no chat: it works until the goal is done
+```
+
+The lead gets a set of crew tools and instructions for using them well:
+
+| Lead's tool | |
+|---|---|
+| `delegate` | Hand a task to an agent: the least busy account, or one you name. With `visible`, the agent opens in its own terminal tab so you can watch it. |
+| `wait` | Wait for one or all tasks, then read their reports |
+| `review` | The agent's report, commits and full diff |
+| `reply` | Send fixes back. The agent continues in the same conversation and worktree. |
+| `merge` / `discard` | Land the work (it stops on conflicts and changes nothing), or throw it away |
+| `show` / `log` / `stop` / `tasks` / `accounts` | Watch, peek, stop, list |
+
+- **Agents can't collide.** Every task gets its own git worktree and branch (`crew/<id>`), started from the lead's branch.
+- **The lead merges on its own,** but only after reviewing the diff and running the tests. It sends work back with `reply` when something's wrong.
+- **Usage limits hand off.** When an agent's account runs out, its work so far is committed and the task carries on with the next account that still has usage. Later tasks skip that account for a few hours.
+- **Tasks outlive the lead.** Each agent runs under its own small supervisor, so closing the lead's chat doesn't stop them. `claude-alts crew` lists every task, and `claude-alts watch <id>` follows one live.
+
 ## Several accounts on one project
 
 Two Claude Code sessions in the same folder edit the same files and undo each other's work. claude-alts gives each account its own **git worktree**: a second copy of the project on its own branch, sharing the same history. They can work at the same time, and each one uses its own account's usage limit.
@@ -101,6 +128,9 @@ Claude updates itself and installs move around, so `claude-alts doctor` checks f
 | `claude-alts team [names]` | Give each account its own worktree of this repo and open it (`--no-open` to just make them) |
 | `claude-alts status` | What each account has done in this repo |
 | `claude-alts merge <name>` | Bring an account's work into your branch (`--remove` to clean up after) |
+| `claude-alts lead` | Chat with a lead that hands tasks to your other accounts (`--as <name>`, `--goal "..."`) |
+| `claude-alts crew` | Every task the lead has handed out, and how it's going |
+| `claude-alts watch <id>` | Follow one agent's work live |
 | `claude-alts doctor [--fix]` | Find and repair what drifted |
 | `claude-alts remove <name>` | Delete a profile (`--keep-data` keeps its files) |
 | `claude-alts uninstall` | Remove every command and shortcut (`--delete-data` too) |

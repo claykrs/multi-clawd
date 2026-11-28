@@ -11,6 +11,9 @@ import * as registry from "../src/registry.js";
 import { removeFromPath, removeShims, shimNames } from "../src/shims.js";
 import { c, hex, pick, table } from "../src/ui.js";
 import * as team from "../src/team.js";
+import * as crew from "../src/crew.js";
+import { parseLine, runAgent } from "../src/agent.js";
+import { LEAD_PROMPT, serve } from "../src/mcp.js";
 import { removeShortcut } from "../src/windows.js";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -34,6 +37,13 @@ ${c.bold("Several accounts, one project")} ${c.dim("(run inside a git repo)")}
       --no-open                just make the worktrees and print how to open them
   claude-alts status           what each account has done: new commits, uncommitted files
   claude-alts merge ${c.cyan("<name>")}     bring an account's work into your branch (--remove to clean up after)
+
+${c.bold("One account leads, the others are its agents")} ${c.dim("(run inside a git repo)")}
+  claude-alts lead             chat with a lead that hands tasks to your other accounts
+      --as ${c.cyan("<name>")}               which account leads (default: your normal Claude)
+      --goal ${c.cyan('"..."')}             no chat: the lead works on the goal until it's done
+  claude-alts crew             every task the lead has handed out, and how it's going
+  claude-alts watch ${c.cyan("<id>")}       follow one agent's work live
 
   claude-alts doctor [--fix]   find and repair broken shortcuts, commands and account mix-ups
   claude-alts remove ${c.cyan("<name>")}    delete a profile and its data (--keep-data to keep it)
@@ -66,6 +76,16 @@ async function main(argv) {
       return status();
     case "merge":
       return merge(positional[0], flags);
+    case "lead":
+      return lead(rest);
+    case "crew":
+      return crewList();
+    case "watch":
+      return watch(positional[0]);
+    case "mcp":
+      return serve();
+    case "_agent":
+      return runAgent(positional[0]);
     case "doctor":
       return runDoctor(flags.has("--fix"));
     case "remove":
@@ -294,6 +314,134 @@ function status() {
       ]),
     ]),
   );
+}
+
+// ---- lead and agents ----
+
+const GOAL_RULES = `
+
+Work on this until it's completely done, without asking the user anything: nobody will answer. Use your crew for parts that can run in parallel, review and test everything, merge what's good, and finish with a short report of what was done and anything left over.`;
+
+async function lead(rest) {
+  const repo = needRepo();
+  let as = "main";
+  let goal = null;
+  const extra = [];
+  for (let i = 0; i < rest.length; i++) {
+    if (rest[i] === "--as") as = rest[++i];
+    else if (rest[i] === "--goal") goal = rest[++i];
+    else extra.push(rest[i]);
+  }
+  const env = { ...process.env };
+  if (as === "main") delete env.CLAUDE_CONFIG_DIR;
+  else {
+    const profile = needProfile(as);
+    if (!profile.code) throw new Error(`Profile "${as}" has no Claude Code part.`);
+    env.CLAUDE_CONFIG_DIR = codeDir(as);
+  }
+  const agents = crew.accounts().filter((a) => a !== as);
+  if (agents.length === 0) {
+    console.log(`${c.yellow("!")} No other signed-in account to hand tasks to, so ${as} will do the work itself.`);
+    console.log(c.dim("  Add one with: claude-alts add <name>, then sign it in with claude-<name> and /login\n"));
+  }
+
+  // the crew tools come from this same program, as an MCP server for the lead
+  const dir = path.join(repo.common, "claude-alts");
+  fs.mkdirSync(dir, { recursive: true });
+  const mcpFile = path.join(dir, "lead-mcp.json");
+  const serverEnv = { CLAUDE_ALTS_LEAD: as };
+  for (const key of Object.keys(process.env)) if (key.startsWith("CLAUDE_ALTS_") && key !== "CLAUDE_ALTS_LEAD") serverEnv[key] = process.env[key];
+  fs.writeFileSync(mcpFile, JSON.stringify({ mcpServers: { crew: { type: "stdio", command: process.execPath, args: [crew.CLI, "mcp"], env: serverEnv } } }, null, 2));
+  const promptFile = path.join(dir, "lead-prompt.md");
+  fs.writeFileSync(promptFile, LEAD_PROMPT);
+
+  const q = (a) => (/^[\w@%+=:,./\\-]+$/.test(a) ? a : `"${a.replace(/"/g, '\\"')}"`);
+  const args = ["--mcp-config", mcpFile, "--append-system-prompt-file", promptFile, "--allowedTools", "mcp__crew"];
+  const claude = process.env.CLAUDE_ALTS_CLAUDE || "claude";
+  console.log(`${hex("#d97757")("●")} ${c.bold(as)} leads ${c.bold(repo.name)} ${c.dim(`· agents: ${agents.join(", ") || "none"}`)}\n`);
+
+  if (!goal) {
+    const child = spawn([claude, ...[...args, ...extra].map(q)].join(" "), { cwd: repo.top, env, stdio: "inherit", shell: true });
+    process.on("SIGINT", () => {});
+    child.on("exit", (code) => process.exit(code ?? 1));
+    return new Promise(() => {});
+  }
+
+  // unattended: print what the lead does as it goes
+  args.push("-p", "--output-format", "stream-json", "--verbose", "--dangerously-skip-permissions");
+  const child = spawn([claude, ...args.map(q)].join(" "), { cwd: repo.top, env, stdio: ["pipe", "pipe", "inherit"], shell: true });
+  child.stdin.end(goal + GOAL_RULES);
+  let buffer = "";
+  let final = null;
+  child.stdout.on("data", (chunk) => {
+    buffer += chunk.toString("utf8");
+    let i;
+    while ((i = buffer.indexOf("\n")) >= 0) {
+      const event = parseLine(buffer.slice(0, i).trim());
+      buffer = buffer.slice(i + 1);
+      if (event.tool) console.log(c.dim(`  → ${event.tool}`));
+      if (event.text) console.log(event.text);
+      if (event.final !== undefined) final = event;
+    }
+  });
+  return new Promise((resolve) =>
+    child.on("close", (code) => {
+      if (final?.error) console.log(`\n${c.red("✗")} ${final.error}`);
+      else ok("The lead finished.");
+      process.exitCode = code ?? 1;
+      resolve();
+    }),
+  );
+}
+
+function crewList() {
+  const repo = needRepo();
+  const tasks = crew.listTasks(repo);
+  if (tasks.length === 0) return console.log(`No crew tasks in ${repo.name} yet. Start a lead with: ${c.cyan("claude-alts lead")}`);
+  const color = (name) => registry.load().profiles[name]?.color || "#d97757";
+  const state = (s) => (s === "running" ? c.green(s) : s === "done" ? c.cyan(s) : s === "merged" ? c.dim(s) : s === "failed" ? c.red(s) : c.yellow(s));
+  console.log(
+    table([
+      [c.dim("task"), c.dim("agent"), c.dim("state"), c.dim("what")],
+      ...tasks.map((t) => [t.id, `${hex(color(t.account))("●")} ${t.account}`, state(t.status), t.title.slice(0, 60) + (t.notes.length ? c.dim(` (${t.notes.at(-1)})`) : "")]),
+    ]),
+  );
+}
+
+async function watch(id) {
+  if (!id) throw new Error("Which task? See: claude-alts crew");
+  const repo = needRepo();
+  let task = crew.getTask(repo, id);
+  console.log(`${c.bold(task.title)} ${c.dim(`· ${task.id} · ${task.account} · ${task.worktree}`)}\n`);
+  let offset = 0;
+  let partial = "";
+  for (;;) {
+    try {
+      const fd = fs.openSync(crew.logFile(task), "r");
+      const size = fs.fstatSync(fd).size;
+      if (size > offset) {
+        const buf = Buffer.alloc(size - offset);
+        fs.readSync(fd, buf, 0, buf.length, offset);
+        offset = size;
+        partial += buf.toString("utf8");
+        const lines = partial.split("\n");
+        partial = lines.pop();
+        for (const line of lines) {
+          if (line.startsWith("=== ")) console.log(c.dim(line));
+          else {
+            const event = parseLine(line.trim());
+            if (event.tool) console.log(c.dim(`  → ${event.tool}`));
+            if (event.text && line.trim().startsWith("{")) console.log(event.text);
+          }
+        }
+      }
+      fs.closeSync(fd);
+    } catch {}
+    task = crew.getTask(repo, id);
+    if (task.status !== "running" && task.status !== "queued") break;
+    await new Promise((r) => setTimeout(r, 500));
+  }
+  console.log(`\n${task.status === "done" ? c.green("✓") : c.yellow("!")} ${task.id} is ${task.status}.${task.error ? ` ${task.error}` : ""}`);
 }
 
 function merge(name, flags) {

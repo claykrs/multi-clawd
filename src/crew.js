@@ -1,0 +1,272 @@
+// The crew: one account leads, the others work as agents on the same project.
+//
+// A task is one piece of work for one agent, in its own git worktree and branch
+// (crew/<id>), so agents never edit the same files. Each task is supervised by
+// a small detached process (`claude-alts _agent <dir>`, see agent.js) that runs
+// Claude Code headless, records what it does, hands the task to another account
+// when one runs out of usage, and commits whatever is left when it finishes.
+// Tasks live in the repo's .git folder, so they outlive the lead's session.
+import { spawn } from "node:child_process";
+import crypto from "node:crypto";
+import fs from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { codeDir } from "./paths.js";
+import { codeAccount } from "./profiles.js";
+import * as registry from "./registry.js";
+import { git, repoAt, tryGit } from "./team.js";
+
+export const CLI = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "bin", "claude-alts.js");
+
+const crewDir = (repo) => path.join(repo.common, "claude-alts", "crew");
+const taskDir = (repo, id) => path.join(crewDir(repo), id);
+const taskFile = (dir) => path.join(dir, "task.json");
+
+export function readTask(dir) {
+  return JSON.parse(fs.readFileSync(taskFile(dir), "utf8"));
+}
+
+export function writeTask(task) {
+  const tmp = `${taskFile(task.dir)}.${process.pid}.tmp`;
+  task.updatedAt = new Date().toISOString();
+  fs.writeFileSync(tmp, JSON.stringify(task, null, 2));
+  fs.renameSync(tmp, taskFile(task.dir));
+}
+
+export function listTasks(repo) {
+  const root = crewDir(repo);
+  if (!fs.existsSync(root)) return [];
+  const tasks = [];
+  for (const id of fs.readdirSync(root)) {
+    try {
+      const task = readTask(taskDir(repo, id));
+      // a supervisor that died without saying so (PC restarted, killed)
+      if (task.status === "running" && task.agentPid && !alive(task.agentPid)) {
+        task.status = "interrupted";
+        writeTask(task);
+      }
+      tasks.push(task);
+    } catch {}
+  }
+  return tasks.sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+}
+
+export function getTask(repo, id) {
+  const dir = taskDir(repo, id);
+  if (!fs.existsSync(taskFile(dir))) {
+    const known = listTasks(repo).map((t) => t.id);
+    throw new Error(`No task ${id}. Known: ${known.join(", ") || "none"}`);
+  }
+  return listTasks(repo).find((t) => t.id === id);
+}
+
+function alive(pid) {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (error) {
+    return error.code === "EPERM";
+  }
+}
+
+// ---- accounts ----
+
+// Everyone who can take a task: your main Claude Code and every signed-in
+// Code profile. Tests and odd setups can override sign-in with the env var.
+export function accounts({ isSignedIn } = {}) {
+  const signed =
+    isSignedIn ||
+    ((name) =>
+      process.env.CLAUDE_ALTS_ASSUME_SIGNED_IN === "1" ||
+      (name === "main" ? true : codeAccount(codeDir(name)).signedIn));
+  const names = ["main", ...Object.entries(registry.load().profiles).filter(([, p]) => p.code).map(([n]) => n)];
+  return names.filter((name) => signed(name));
+}
+
+// Who should take the next task: the requested account, or whoever is least
+// busy, preferring agents over the lead, and skipping accounts at their limit.
+export function pickAccount(repo, { requested, lead, isSignedIn } = {}) {
+  const all = accounts({ isSignedIn });
+  if (requested) {
+    if (!all.includes(requested)) throw new Error(`${requested} isn't a signed-in account. Available: ${all.join(", ")}`);
+    return requested;
+  }
+  const limited = limitedAccounts(repo);
+  const free = all.filter((a) => !limited.has(a));
+  if (free.length === 0) throw new Error(`Every account is at its usage limit (${all.join(", ")}).`);
+  const running = listTasks(repo).filter((t) => t.status === "running");
+  const load = (a) => running.filter((t) => t.account === a).length + (a === lead ? 0.5 : 0);
+  return [...free].sort((a, b) => load(a) - load(b))[0];
+}
+
+// Accounts a task hit the limit on in the last few hours.
+export function limitedAccounts(repo) {
+  const cutoff = Date.now() - 5 * 60 * 60 * 1000;
+  const limited = new Set();
+  for (const task of listTasks(repo)) {
+    for (const hit of task.limits || []) if (Date.parse(hit.at) > cutoff) limited.add(hit.account);
+  }
+  return limited;
+}
+
+// ---- tasks ----
+
+export function createTask(repo, { prompt, title, account, lead, base, isSignedIn }) {
+  if (!prompt?.trim()) throw new Error("The task needs a description.");
+  const id = `${Date.now().toString(36).slice(-5)}${crypto.randomBytes(2).toString("hex")}`;
+  const chosen = pickAccount(repo, { requested: account, lead, isSignedIn });
+  const branch = `crew/${id}`;
+  const from = base || git(repo.top, "rev-parse", "--abbrev-ref", "HEAD");
+  const tree = path.join(path.dirname(repo.main), `${repo.name}.crew-${id}`);
+  git(repo.main, "worktree", "add", "-b", branch, tree, from);
+  const dir = taskDir(repo, id);
+  fs.mkdirSync(dir, { recursive: true });
+  const task = {
+    id,
+    title: title || prompt.split("\n")[0].slice(0, 80),
+    prompt,
+    account: chosen,
+    status: "queued",
+    branch,
+    base: from,
+    baseCommit: git(repo.main, "rev-parse", from),
+    worktree: path.resolve(tree),
+    dir,
+    repoMain: repo.main,
+    sessionId: null,
+    result: null,
+    error: null,
+    turns: [],
+    limits: [],
+    notes: [],
+    createdAt: new Date().toISOString(),
+  };
+  writeTask(task);
+  return task;
+}
+
+// Start (or continue) a task: the supervisor runs detached from whoever asked.
+export function launch(task, message) {
+  if (message) fs.writeFileSync(path.join(task.dir, "next-message.txt"), message);
+  task.status = "running";
+  task.result = null;
+  task.error = null;
+  writeTask(task);
+  const child = spawn(process.execPath, [CLI, "_agent", task.dir], {
+    detached: true,
+    stdio: "ignore",
+    windowsHide: true,
+    env: process.env,
+  });
+  child.unref();
+  task.agentPid = child.pid;
+  writeTask(task);
+  return task;
+}
+
+export function reply(repo, id, message) {
+  const task = getTask(repo, id);
+  if (task.status === "running") throw new Error(`Task ${id} is still running; wait for it first.`);
+  if (task.status === "merged" || task.status === "discarded") throw new Error(`Task ${id} is ${task.status}.`);
+  return launch(task, message);
+}
+
+export function stop(repo, id) {
+  const task = getTask(repo, id);
+  fs.writeFileSync(path.join(task.dir, "stop"), "");
+  for (const pid of [task.claudePid, task.agentPid]) {
+    if (!pid || !alive(pid)) continue;
+    try {
+      if (process.platform === "win32") spawn("taskkill", ["/PID", String(pid), "/T", "/F"], { stdio: "ignore" });
+      else process.kill(-pid, "SIGTERM");
+    } catch {
+      try {
+        process.kill(pid);
+      } catch {}
+    }
+  }
+  task.status = "stopped";
+  writeTask(task);
+  return task;
+}
+
+// Resolves when the tasks (or any one, with `any`) stop running.
+export async function wait(repo, ids, { any = false, timeoutMs = 10 * 60 * 1000, pollMs = 1500 } = {}) {
+  const end = Date.now() + timeoutMs;
+  for (;;) {
+    const tasks = ids.map((id) => getTask(repo, id));
+    const done = tasks.filter((t) => t.status !== "running" && t.status !== "queued");
+    if (any ? done.length > 0 : done.length === tasks.length) return { timedOut: false, tasks };
+    if (Date.now() >= end) return { timedOut: true, tasks };
+    await new Promise((r) => setTimeout(r, pollMs));
+  }
+}
+
+export function diff(repo, id) {
+  const task = getTask(repo, id);
+  const range = `${task.baseCommit}..${task.branch}`;
+  return {
+    commits: tryGit(repo.main, "log", "--oneline", range) || "(no commits)",
+    stat: tryGit(repo.main, "diff", "--stat", range) || "",
+    patch: tryGit(repo.main, "diff", range) || "",
+    uncommitted: tryGit(task.worktree, "status", "--porcelain") || "",
+  };
+}
+
+// Merge a task's branch into the branch checked out where the lead works.
+export function merge(repo, id) {
+  const task = getTask(repo, id);
+  if (task.status === "running") throw new Error(`Task ${id} is still running.`);
+  if (task.status === "merged") return { ok: true, already: true };
+  commitLeftovers(task.worktree, `crew: ${task.title}`);
+  if (tryGit(repo.top, "status", "--porcelain", "--untracked-files=no")) {
+    return { ok: false, reason: "The lead's checkout has uncommitted changes. Commit or stash them, then merge again." };
+  }
+  const identity = tryGit(repo.top, "config", "user.email") ? [] : ["-c", "user.name=claude-alts", "-c", "user.email=claude-alts@localhost"];
+  try {
+    git(repo.top, ...identity, "merge", "--no-ff", "--no-edit", "-m", `Merge crew task ${id} (${task.account}): ${task.title}`, task.branch);
+  } catch (error) {
+    const conflicts = (tryGit(repo.top, "diff", "--name-only", "--diff-filter=U") || "").split("\n").filter(Boolean);
+    tryGit(repo.top, "merge", "--abort");
+    return { ok: false, conflicts, reason: conflicts.length ? "conflicts" : String(error.stderr || error.message).trim() };
+  }
+  removeWorktree(repo, task);
+  task.status = "merged";
+  writeTask(task);
+  return { ok: true };
+}
+
+export function discard(repo, id) {
+  const task = getTask(repo, id);
+  if (task.status === "running") stop(repo, id);
+  removeWorktree(repo, task);
+  task.status = "discarded";
+  writeTask(task);
+  return task;
+}
+
+function removeWorktree(repo, task) {
+  tryGit(repo.main, "worktree", "remove", "--force", task.worktree);
+  tryGit(repo.main, "branch", "-D", task.branch);
+}
+
+export function commitLeftovers(dir, message) {
+  if (!fs.existsSync(dir) || !tryGit(dir, "status", "--porcelain")) return false;
+  git(dir, "add", "-A");
+  const identity = tryGit(dir, "config", "user.email") ? [] : ["-c", "user.name=claude-alts", "-c", "user.email=claude-alts@localhost"];
+  git(dir, ...identity, "commit", "-q", "-m", message);
+  return true;
+}
+
+export const logFile = (task) => path.join(task.dir, "output.log");
+
+export function logTail(task, chars = 4000) {
+  try {
+    const text = fs.readFileSync(logFile(task), "utf8");
+    return text.slice(-chars);
+  } catch {
+    return "";
+  }
+}
+
+export { repoAt };

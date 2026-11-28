@@ -1,0 +1,174 @@
+// The supervisor for one crew task: `claude-alts _agent <task dir>`.
+//
+// Runs Claude Code headless as the task's account, in the task's worktree,
+// and records everything in the task folder. When the account hits its usage
+// limit, it commits what's there and carries on with the next account that
+// still has usage. When Claude Code finishes, it commits leftovers and marks
+// the task done or failed, for the lead to review.
+import { spawn } from "node:child_process";
+import fs from "node:fs";
+import path from "node:path";
+import { codeDir } from "./paths.js";
+import { commitLeftovers, logFile, pickAccount, readTask, writeTask } from "./crew.js";
+import { repoAt } from "./team.js";
+
+export const AGENT_RULES = `
+
+---
+You are an agent working under a lead agent, in your own git worktree on your own branch, so nobody else's edits can collide with yours.
+- Do the task fully, then commit your work with a clear message.
+- Don't ask questions; nobody will answer. Make a reasonable call and say what you assumed.
+- End with a short report: what you changed, how you checked it, and anything left undone.`;
+
+const LIMIT = /(usage|rate|weekly|5-hour|session) limit|limit (reached|exceeded)|out of (usage|extra usage|credits)|resets? (at|in) /i;
+export const looksLikeLimit = (text) => LIMIT.test(text || "");
+
+// One line of Claude Code's stream-json output, as { sessionId?, text?, tool?, final?, error? }.
+export function parseLine(line) {
+  let event;
+  try {
+    event = JSON.parse(line);
+  } catch {
+    return { text: line };
+  }
+  if (event.type === "system" && event.subtype === "init") return { sessionId: event.session_id };
+  if (event.type === "assistant") {
+    const blocks = event.message?.content || [];
+    const text = blocks.filter((b) => b.type === "text").map((b) => b.text).join("");
+    const tool = blocks.find((b) => b.type === "tool_use");
+    return { text: text || undefined, tool: tool ? describeTool(tool) : undefined };
+  }
+  if (event.type === "result") {
+    return {
+      sessionId: event.session_id,
+      final: event.result ?? "",
+      error: event.is_error ? event.result || event.subtype || "error" : undefined,
+    };
+  }
+  return {};
+}
+
+function describeTool(tool) {
+  const input = tool.input || {};
+  const target = input.file_path || input.path || input.command || input.pattern || input.url || "";
+  return `${tool.name}${target ? ` ${String(target).split("\n")[0].slice(0, 100)}` : ""}`;
+}
+
+const claudeCommand = () => process.env.CLAUDE_ALTS_CLAUDE || "claude";
+
+function runClaude(task, account, prompt, resume) {
+  return new Promise((resolve) => {
+    const args = ["-p", "--output-format", "stream-json", "--verbose", "--dangerously-skip-permissions"];
+    if (resume) args.push("--resume", resume);
+    const env = { ...process.env };
+    if (account === "main") delete env.CLAUDE_CONFIG_DIR;
+    else env.CLAUDE_CONFIG_DIR = codeDir(account);
+    // through a shell: on Windows `claude` is claude.cmd, and the command may carry its own arguments
+    const child = spawn([claudeCommand(), ...args].join(" "), {
+      cwd: task.worktree,
+      env,
+      shell: true,
+      windowsHide: true,
+      detached: process.platform !== "win32",
+      stdio: ["pipe", "pipe", "pipe"],
+    });
+    task.claudePid = child.pid;
+    writeTask(task);
+    child.stdin.end(prompt);
+    const log = fs.createWriteStream(logFile(task), { flags: "a" });
+    log.write(`\n=== ${new Date().toISOString()} ${account} ${resume ? "continues" : "starts"}\n`);
+    const seen = { text: [], final: null, error: null, sessionId: null };
+    let buffer = "";
+    const take = (line) => {
+      if (!line.trim()) return;
+      const event = parseLine(line.trim());
+      if (event.sessionId) seen.sessionId = event.sessionId;
+      if (event.text) seen.text.push(event.text);
+      if (event.final !== undefined) seen.final = event.final;
+      if (event.error) seen.error = event.error;
+    };
+    child.stdout.on("data", (chunk) => {
+      log.write(chunk);
+      buffer += chunk.toString("utf8");
+      let i;
+      while ((i = buffer.indexOf("\n")) >= 0) {
+        take(buffer.slice(0, i));
+        buffer = buffer.slice(i + 1);
+      }
+    });
+    child.stderr.on("data", (chunk) => {
+      log.write(chunk);
+      seen.text.push(chunk.toString("utf8"));
+    });
+    let finished = false;
+    const finish = (code, spawnError) => {
+      if (finished) return;
+      finished = true;
+      take(buffer);
+      log.end(`\n=== exit ${spawnError ? `(${spawnError})` : code}\n`);
+      resolve({ code, spawnError, ...seen });
+    };
+    child.on("error", (error) => finish(-1, error.message));
+    child.on("close", (code) => finish(code));
+  });
+}
+
+export async function runAgent(dir) {
+  let task = readTask(dir);
+  const repo = repoAt(task.repoMain);
+  const nextFile = path.join(dir, "next-message.txt");
+  let message = null;
+  if (fs.existsSync(nextFile)) {
+    message = fs.readFileSync(nextFile, "utf8");
+    fs.rmSync(nextFile, { force: true });
+  }
+  let prompt = message ? message + AGENT_RULES : task.prompt + AGENT_RULES;
+  let resume = message ? task.sessionId : null;
+  task.agentPid = process.pid;
+  task.status = "running";
+  writeTask(task);
+
+  for (;;) {
+    const turn = await runClaude(task, task.account, prompt, resume);
+    task = { ...readTask(dir), claudePid: null };
+    if (turn.sessionId) task.sessionId = turn.sessionId;
+    if (fs.existsSync(path.join(dir, "stop"))) {
+      fs.rmSync(path.join(dir, "stop"), { force: true });
+      task.status = "stopped";
+      writeTask(task);
+      return;
+    }
+    const transcript = [turn.final, turn.error, turn.text.slice(-5).join("")].filter(Boolean).join("\n");
+    if (looksLikeLimit(transcript)) {
+      task.limits.push({ account: task.account, at: new Date().toISOString() });
+      writeTask(task);
+      let next;
+      try {
+        next = pickAccount(repo, {});
+      } catch (error) {
+        task.status = "failed";
+        task.error = error.message;
+        writeTask(task);
+        return;
+      }
+      commitLeftovers(task.worktree, `crew: work in progress (${task.account} hit its usage limit)`);
+      task.notes.push(`${task.account} hit its usage limit; continued on ${next}`);
+      task.account = next;
+      writeTask(task);
+      // sessions belong to an account's own config, so the next one starts
+      // fresh and picks up from the commits already in the worktree
+      prompt =
+        `${task.prompt}${AGENT_RULES}\n\nAnother agent started this task in this worktree and ran out of usage. ` +
+        `Look at the existing commits and files, then finish the task.`;
+      resume = null;
+      continue;
+    }
+    commitLeftovers(task.worktree, `crew: ${task.title}`);
+    task.turns.push({ account: task.account, at: new Date().toISOString(), code: turn.code });
+    task.result = turn.final ?? (turn.text.join("").trim().slice(-4000) || null);
+    task.error = turn.spawnError || turn.error || (turn.code === 0 ? null : `agent exited with code ${turn.code}`);
+    task.status = task.error ? "failed" : "done";
+    writeTask(task);
+    return;
+  }
+}

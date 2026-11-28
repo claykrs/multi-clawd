@@ -370,3 +370,148 @@ test("claude-alts team --no-open makes a worktree for each account", async () =>
   assert.match(list, /alts\/alt/);
   assert.match(list, /alts\/work/);
 });
+
+// ---- one account leads, the others are agents ----
+
+const fakeClaude = path.join(here, "fakes", "claude.js");
+function crewSetup() {
+  process.env.CLAUDE_ALTS_CLAUDE = `"${process.execPath}" "${fakeClaude}"`;
+  process.env.CLAUDE_ALTS_ASSUME_SIGNED_IN = "1";
+}
+
+test("agents work in parallel, each in its own worktree, and their leftovers get committed", async () => {
+  crewSetup();
+  const { profiles } = await load();
+  const crew = await import("../src/crew.js");
+  profiles.add("alt");
+  profiles.add("work");
+  const repo = crew.repoAt(makeRepo());
+  const a = crew.launch(crew.createTask(repo, { prompt: "write the alt file", account: "alt" }));
+  const w = crew.launch(crew.createTask(repo, { prompt: "write the work file", account: "work" }));
+  const { timedOut, tasks } = await crew.wait(repo, [a.id, w.id], { timeoutMs: 30000, pollMs: 200 });
+  assert.equal(timedOut, false);
+  const [ta, tw] = tasks;
+  assert.equal(ta.status, "done", ta.error);
+  assert.equal(tw.status, "done", tw.error);
+  assert.match(ta.result, /Done as alt/);
+  assert.match(crew.diff(repo, a.id).commits, /crew: write the alt file/);
+  const files = (branch) => execFileSync("git", ["ls-tree", "--name-only", branch], { cwd: repo.main, encoding: "utf8" });
+  assert.match(files(ta.branch), /alt\.txt/);
+  assert.doesNotMatch(files(ta.branch), /work\.txt/);
+  assert.match(files(tw.branch), /work\.txt/);
+});
+
+test("an account at its usage limit hands the task to the next account", async () => {
+  crewSetup();
+  process.env.FAKE_LIMITED = "alt";
+  try {
+    const { profiles } = await load();
+    const crew = await import("../src/crew.js");
+    profiles.add("alt");
+    profiles.add("work");
+    const repo = crew.repoAt(makeRepo());
+    const task = crew.launch(crew.createTask(repo, { prompt: "limited work", account: "alt" }));
+    const { tasks } = await crew.wait(repo, [task.id], { timeoutMs: 30000, pollMs: 200 });
+    assert.equal(tasks[0].status, "done", tasks[0].error);
+    assert.notEqual(tasks[0].account, "alt");
+    assert.match(tasks[0].notes.join(" "), /alt hit its usage limit; continued on/);
+    // later tasks skip the limited account
+    assert.notEqual(crew.pickAccount(repo, {}), "alt");
+  } finally {
+    delete process.env.FAKE_LIMITED;
+  }
+});
+
+test("a reply continues the same session, and merge brings the work in", async () => {
+  crewSetup();
+  const { profiles } = await load();
+  const crew = await import("../src/crew.js");
+  profiles.add("alt");
+  const repo = crew.repoAt(makeRepo());
+  const task = crew.launch(crew.createTask(repo, { prompt: "first pass", account: "alt" }));
+  let [done] = (await crew.wait(repo, [task.id], { timeoutMs: 30000, pollMs: 200 })).tasks;
+  const session = done.sessionId;
+  crew.reply(repo, task.id, "now a follow-up");
+  [done] = (await crew.wait(repo, [task.id], { timeoutMs: 30000, pollMs: 200 })).tasks;
+  assert.equal(done.status, "done", done.error);
+  assert.equal(done.sessionId, session);
+  assert.match(done.result, /follow-up/);
+  assert.equal(crew.merge(repo, task.id).ok, true);
+  assert.ok(fs.existsSync(path.join(repo.top, "alt.txt")));
+  assert.ok(fs.existsSync(path.join(repo.top, "alt-followup.txt")));
+  assert.ok(!fs.existsSync(done.worktree));
+  assert.equal(crew.getTask(repo, task.id).status, "merged");
+});
+
+test("stop ends a running agent and discard throws its work away", async () => {
+  crewSetup();
+  process.env.FAKE_DELAY_MS = "20000";
+  try {
+    const { profiles } = await load();
+    const crew = await import("../src/crew.js");
+    profiles.add("alt");
+    const repo = crew.repoAt(makeRepo());
+    const task = crew.launch(crew.createTask(repo, { prompt: "slow", account: "alt" }));
+    await new Promise((r) => setTimeout(r, 1500));
+    crew.stop(repo, task.id);
+    const { timedOut, tasks } = await crew.wait(repo, [task.id], { timeoutMs: 10000, pollMs: 200 });
+    assert.equal(timedOut, false);
+    assert.equal(tasks[0].status, "stopped");
+    crew.discard(repo, task.id);
+    assert.ok(!fs.existsSync(task.worktree));
+    assert.equal(crew.getTask(repo, task.id).status, "discarded");
+  } finally {
+    delete process.env.FAKE_DELAY_MS;
+  }
+});
+
+test("the lead's MCP server lists its tools and runs a delegated task to the end", async () => {
+  crewSetup();
+  const { profiles } = await load();
+  profiles.add("alt");
+  const dir = makeRepo();
+  const { spawn } = await import("node:child_process");
+  const server = spawn(process.execPath, [path.join(here, "..", "bin", "claude-alts.js"), "mcp"], {
+    cwd: dir,
+    env: { ...process.env, CLAUDE_ALTS_LEAD: "main" },
+    stdio: ["pipe", "pipe", "inherit"],
+  });
+  const pending = new Map();
+  let buffer = "";
+  server.stdout.on("data", (chunk) => {
+    buffer += chunk;
+    let i;
+    while ((i = buffer.indexOf("\n")) >= 0) {
+      const msg = JSON.parse(buffer.slice(0, i));
+      buffer = buffer.slice(i + 1);
+      pending.get(msg.id)?.(msg);
+    }
+  });
+  let next = 1;
+  const call = (method, params) =>
+    new Promise((resolve) => {
+      const id = next++;
+      pending.set(id, resolve);
+      server.stdin.write(`${JSON.stringify({ jsonrpc: "2.0", id, method, params })}\n`);
+    });
+  try {
+    const init = await call("initialize", { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "t", version: "1" } });
+    assert.equal(init.result.serverInfo.name, "crew");
+    const { result } = await call("tools/list", {});
+    for (const name of ["delegate", "wait", "review", "reply", "merge", "show", "accounts"]) {
+      assert.ok(result.tools.some((t) => t.name === name), name);
+    }
+    const started = await call("tools/call", { name: "delegate", arguments: { task: "make the alt file", account: "alt" } });
+    const id = /Started (\w+)/.exec(started.result.content[0].text)[1];
+    const waited = await call("tools/call", { name: "wait", arguments: { ids: [id], timeout_seconds: 30 } });
+    assert.match(waited.result.content[0].text, /\[done\][\s\S]*Done as alt/);
+    const review = await call("tools/call", { name: "review", arguments: { id } });
+    assert.match(review.result.content[0].text, /alt\.txt/);
+    const merged = await call("tools/call", { name: "merge", arguments: { id } });
+    assert.match(merged.result.content[0].text, /Merged/);
+    assert.ok(fs.existsSync(path.join(dir, "alt.txt")));
+  } finally {
+    server.stdin.end();
+    server.kill();
+  }
+});
