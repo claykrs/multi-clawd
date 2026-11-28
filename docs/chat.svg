@@ -1,0 +1,59 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="829" height="1145" viewBox="0 0 829 1145" role="img" aria-label="A Claude Code chat leading a crew of agents">
+  <rect width="829" height="1145" rx="12" fill="#0d1117"/>
+  <rect x="0.5" y="0.5" width="828" height="1144" rx="11.5" fill="none" stroke="#30363d"/>
+  <circle cx="22" cy="20" r="6" fill="#ff5f57"/><circle cx="42" cy="20" r="6" fill="#febc2e"/><circle cx="62" cy="20" r="6" fill="#28c840"/>
+  <text x="414.5" y="25" fill="#7d8590" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="13" text-anchor="middle">Claude Code</text>
+  <g font-family="Cascadia Mono, Consolas, SFMono-Regular, Menlo, monospace" font-size="14">
+  <rect x="16" y="49" width="797" height="23" rx="4" fill="#161b22"/><text x="28" y="64" fill="#b1bac4" xml:space="preserve">&gt; /multi-clawd Add two features to this notes app, one agent each, in parallel, using the</text>
+  <rect x="16" y="70" width="797" height="23" rx="4" fill="#161b22"/><text x="28" y="85" fill="#b1bac4" xml:space="preserve">  haiku model for both agents: (1) tags: words starting with # in a note's text become its</text>
+  <rect x="16" y="91" width="797" height="23" rx="4" fill="#161b22"/><text x="28" y="106" fill="#b1bac4" xml:space="preserve">  tags, and `notes list #shop` shows only notes tagged shop; (2) `notes export` prints all</text>
+  <rect x="16" y="112" width="797" height="23" rx="4" fill="#161b22"/><text x="28" y="127" fill="#b1bac4" xml:space="preserve">  notes as a Markdown checklist. Each with tests. Review both, then merge them.</text>
+  <text x="28" y="148" fill="#e6edf3" xml:space="preserve"></text>
+  <text x="28" y="169" fill="#3fb950">●</text><text x="44.8" y="169" fill="#e6edf3" font-weight="700" xml:space="preserve">crew · handoff</text>
+  <text x="28" y="190" fill="#8b949e" xml:space="preserve">  ⎿  No handoff note yet: this is a fresh start. Write one once you have a plan.</text>
+  <text x="28" y="211" fill="#e6edf3" xml:space="preserve"></text>
+  <text x="28" y="232" fill="#3fb950">●</text><text x="44.8" y="232" fill="#e6edf3" font-weight="700" xml:space="preserve">crew · accounts</text>
+  <text x="28" y="253" fill="#8b949e" xml:space="preserve">  ⎿  main (you, the lead): 0 running</text>
+  <text x="28" y="274" fill="#e6edf3" xml:space="preserve"></text>
+  <text x="28" y="295" fill="#3fb950">●</text><text x="44.8" y="295" fill="#e6edf3" font-weight="700" xml:space="preserve">crew · delegate (Add tags feature)<tspan fill="#8b949e" font-weight="400">  haiku</tspan></text>
+  <text x="28" y="316" fill="#8b949e" xml:space="preserve">  ⎿  Started 6fxn9c812 on the main account (on haiku).</text>
+  <text x="28" y="337" fill="#e6edf3" xml:space="preserve"></text>
+  <text x="28" y="358" fill="#3fb950">●</text><text x="44.8" y="358" fill="#e6edf3" font-weight="700" xml:space="preserve">crew · delegate (Add export command)<tspan fill="#8b949e" font-weight="400">  haiku</tspan></text>
+  <text x="28" y="379" fill="#8b949e" xml:space="preserve">  ⎿  Started 6fz9w7ea4 on the main account (on haiku).</text>
+  <text x="28" y="400" fill="#e6edf3" xml:space="preserve"></text>
+  <text x="28" y="421" fill="#3fb950">●</text><text x="44.8" y="421" fill="#e6edf3" font-weight="700" xml:space="preserve">crew · handoff</text>
+  <text x="28" y="442" fill="#8b949e" xml:space="preserve">  ⎿  Saved. The next lead will read it first.</text>
+  <text x="28" y="463" fill="#e6edf3" xml:space="preserve"></text>
+  <text x="28" y="484" fill="#3fb950">●</text><text x="44.8" y="484" fill="#e6edf3" font-weight="700" xml:space="preserve">crew · wait (6fxn9c812, 6fz9w7ea4)</text>
+  <text x="28" y="505" fill="#8b949e" xml:space="preserve">  ⎿  6fxn9c812 [done] main: Add tags feature</text>
+  <text x="28" y="526" fill="#e6edf3" xml:space="preserve"></text>
+  <text x="28" y="547" fill="#3fb950">●</text><text x="44.8" y="547" fill="#e6edf3" font-weight="700" xml:space="preserve">crew · review (6fxn9c812)</text>
+  <text x="28" y="568" fill="#8b949e" xml:space="preserve">  ⎿  6fxn9c812 [done] main: Add tags feature</text>
+  <text x="28" y="589" fill="#e6edf3" xml:space="preserve"></text>
+  <text x="28" y="610" fill="#3fb950">●</text><text x="44.8" y="610" fill="#e6edf3" font-weight="700" xml:space="preserve">crew · review (6fz9w7ea4)</text>
+  <text x="28" y="631" fill="#8b949e" xml:space="preserve">  ⎿  6fz9w7ea4 [done] main: Add export command</text>
+  <text x="28" y="652" fill="#e6edf3" xml:space="preserve"></text>
+  <text x="28" y="673" fill="#e6edf3">●</text><text x="44.8" y="673" fill="#e6edf3" xml:space="preserve">Both reviews look good; merging now.</text>
+  <text x="28" y="694" fill="#e6edf3" xml:space="preserve"></text>
+  <text x="28" y="715" fill="#3fb950">●</text><text x="44.8" y="715" fill="#e6edf3" font-weight="700" xml:space="preserve">crew · merge (6fxn9c812)</text>
+  <text x="28" y="736" fill="#8b949e" xml:space="preserve">  ⎿  Merged 6fxn9c812.</text>
+  <text x="28" y="757" fill="#e6edf3" xml:space="preserve"></text>
+  <text x="28" y="778" fill="#3fb950">●</text><text x="44.8" y="778" fill="#e6edf3" font-weight="700" xml:space="preserve">crew · merge (6fz9w7ea4)</text>
+  <text x="28" y="799" fill="#8b949e" xml:space="preserve">  ⎿  Not merged: 6fz9w7ea4 conflicts with your branch in:</text>
+  <text x="28" y="820" fill="#e6edf3" xml:space="preserve"></text>
+  <text x="28" y="841" fill="#3fb950">●</text><text x="44.8" y="841" fill="#e6edf3" font-weight="700" xml:space="preserve">crew · reply (6fz9w7ea4)</text>
+  <text x="28" y="862" fill="#8b949e" xml:space="preserve">  ⎿  6fz9w7ea4 is working on your reply (main).</text>
+  <text x="28" y="883" fill="#e6edf3" xml:space="preserve"></text>
+  <text x="28" y="904" fill="#3fb950">●</text><text x="44.8" y="904" fill="#e6edf3" font-weight="700" xml:space="preserve">crew · wait (6fz9w7ea4)</text>
+  <text x="28" y="925" fill="#8b949e" xml:space="preserve">  ⎿  6fz9w7ea4 [done] main: Add export command</text>
+  <text x="28" y="946" fill="#e6edf3" xml:space="preserve"></text>
+  <text x="28" y="967" fill="#3fb950">●</text><text x="44.8" y="967" fill="#e6edf3" font-weight="700" xml:space="preserve">crew · merge (6fz9w7ea4)</text>
+  <text x="28" y="988" fill="#8b949e" xml:space="preserve">  ⎿  Merged 6fz9w7ea4.</text>
+  <text x="28" y="1009" fill="#e6edf3" xml:space="preserve"></text>
+  <text x="28" y="1030" fill="#3fb950">●</text><text x="44.8" y="1030" fill="#e6edf3" font-weight="700" xml:space="preserve">crew · handoff</text>
+  <text x="28" y="1051" fill="#8b949e" xml:space="preserve">  ⎿  Saved. The next lead will read it first.</text>
+  <text x="28" y="1072" fill="#e6edf3" xml:space="preserve"></text>
+  <text x="28" y="1093" fill="#e6edf3">●</text><text x="44.8" y="1093" fill="#e6edf3" xml:space="preserve">Both features are merged into `main`, and `npm test` passes all 12 tests (3 existing, 9</text>
+  <text x="44.8" y="1114" fill="#e6edf3" xml:space="preserve">new).</text>
+  </g>
+</svg>

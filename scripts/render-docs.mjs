@@ -94,16 +94,16 @@ process.env.MULTI_CLAWD_ASSUME_SIGNED_IN = env.MULTI_CLAWD_ASSUME_SIGNED_IN = "1
 process.env.MULTI_CLAWD_MAIN_CODE_DIR = env.MULTI_CLAWD_MAIN_CODE_DIR;
 const crew = await import("../src/crew.js");
 const repo = crew.repoAt(project);
-const shop = crew.launch(crew.createTask(repo, { prompt: "Build the shop UI", title: "Shop UI and purchase flow", account: "work", lead: "main" }));
-const tests = crew.launch(crew.createTask(repo, { prompt: "Test the shop", title: "Tests for the shop", account: "alt", lead: "main", agentType: "tester", model: "sonnet" }));
-await crew.wait(repo, [shop.id, tests.id], { timeoutMs: 60000, pollMs: 200 });
-crew.merge(repo, shop.id);
+const tags = crew.launch(crew.createTask(repo, { prompt: "Add tags", title: "Tags: #words in a note, list #tag", account: "work", lead: "main", model: "haiku" }));
+const exporter = crew.launch(crew.createTask(repo, { prompt: "Add export", title: "notes export as a Markdown checklist", account: "alt", lead: "main", model: "haiku" }));
+await crew.wait(repo, [tags.id, exporter.id], { timeoutMs: 60000, pollMs: 200 });
+crew.merge(repo, tags.id);
 process.env.FAKE_DELAY_MS = "60000";
-const waves = crew.launch(crew.createTask(repo, { prompt: "Enemy waves", title: "Enemy waves with a boss", account: "work", lead: "main", model: "opus" }));
+const review = crew.launch(crew.createTask(repo, { prompt: "Review export", title: "Review the export branch", account: "work", lead: "main", agentType: "reviewer", model: "sonnet" }));
 await new Promise((r) => setTimeout(r, 1500));
-crew.writeHandoff(repo, "Shop and enemy waves: shop merged, tests in review, waves next.\n\n- decided: coins, not gems", "main");
+crew.writeHandoff(repo, "Notes app: tags merged, export in review, search next.", "main");
 const crewOutput = execFileSync(process.execPath, [path.join(root, "bin", "multi-clawd.js"), "crew"], { env, cwd: project, encoding: "utf8" });
-crew.stop(repo, waves.id);
+crew.stop(repo, review.id);
 await new Promise((r) => setTimeout(r, 1000));
 for (const t of crew.listTasks(repo)) fs.rmSync(t.worktree, { recursive: true, force: true });
 

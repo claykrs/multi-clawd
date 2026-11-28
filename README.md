@@ -39,12 +39,14 @@ Already have Node.js 20 or newer? `npm install -g github:claykrs/multi-clawd` do
 In any Claude Code chat inside a git repo (the terminal or the desktop app's Code tab), run:
 
 ```
-/multi-clawd add a shop to the game, with tests
+/multi-clawd add tags and a Markdown export to this notes app, one agent each, with tests
 ```
 
 or just say **"use my team"**. That chat is the lead for the rest of the conversation. It plans the work, starts agents for the parts that can run at the same time, waits for their reports, reviews their diffs, and merges what passes. The first time, Claude asks whether it may use the crew tools; choose to always allow them.
 
-<p align="center"><img src="docs/crew.svg" alt="multi-clawd crew: one task merged, one waiting for review, one running, and the lead's handoff note"></p>
+Here's a real run, unedited apart from trimming local folder paths. Both agents changed `cli.js`, so the second merge conflicted; the lead sent that agent back to rebase, then merged it. All 12 tests passed:
+
+<p align="center"><img src="docs/chat.svg" alt="A real Claude Code chat: the lead starts two agents on haiku, waits, reviews, merges one, has the other rebase after a conflict, merges it, and reports that all 12 tests pass"></p>
 
 Each agent is a full Claude Code session, the same as the agents Claude Code starts on its own:
 
@@ -52,10 +54,13 @@ Each agent is a full Claude Code session, the same as the agents Claude Code sta
 - **On another account first.** Agents run on your other Claude accounts, so the lead's usage lasts. With just one account, they share it.
 - **Tested before it lands.** Agents run the project's tests and say what passed; the lead doesn't merge work whose tests didn't pass, and sends it back to fix instead.
 - **Never in each other's way.** Every agent works in its own git worktree and branch (`crew/<id>`), started from the lead's branch. Agents can use their own subagents, but they can't start crews of their own.
-- **Usage limits hand off.** When an agent's account runs out, its work so far is committed and the task carries on on the next account with usage left.
-- **Nothing gets lost.** Agents keep running if you close the chat. The lead keeps a short **handoff note** (the goal, decisions, what's next), so a new chat, or another account after a limit, picks up where the last lead stopped.
+- **Usage limits hand off.** When an agent's account runs out, its work so far is committed and its conversation moves to the next account with usage left, which carries on where it stopped.
+- **Everyone knows the plan.** The lead keeps a short **handoff note** (the goal, decisions, what's next). Every agent gets it with its task, and a new chat, or another account after a limit, picks up where the last lead stopped. Agents keep running if you close the chat.
+- **Ready to run.** Files git ignores but agents need, like `.env`, come along if the project lists them in `.worktreeinclude` (the same file Claude Code's own worktrees use).
 
 `multi-clawd crew` lists every task, `multi-clawd watch <id>` follows one live, and `multi-clawd clean` removes finished agents' worktrees and branches.
+
+<p align="center"><img src="docs/crew.svg" alt="multi-clawd crew: one task merged, one waiting for review, one running, and the lead's handoff note"></p>
 
 For work you don't want to babysit, skip the chat:
 
@@ -71,7 +76,7 @@ multi-clawd add work
 
 <p align="center"><img src="docs/add.svg" alt="multi-clawd add work"></p>
 
-Sign in once (`claude-work`, then `/login`), and the crew starts using it. Each account is a **profile**: its own sign-in, chats and settings for Claude Code and Claude Desktop, fully separate from your normal Claude, which is left exactly as it is.
+`add` offers to sign the new account in right away: your browser opens, you sign in with the other account, and the crew starts using it. If the browser signs you in as an account you already use, it says so (`multi-clawd login work` tries again). Each account is a **profile**: its own sign-in, chats and settings for Claude Code and Claude Desktop, fully separate from your normal Claude, which is left exactly as it is.
 
 - **Your setup comes along.** A profile starts with your settings, `CLAUDE.md`, skills, commands, agents, hooks, plugins and MCP servers, and picks up your changes each time it opens. Never your sign-in or chats. `--fresh` starts empty.
 - **Open any account anywhere.** `claude-work` for Claude Code, `claude-work-desktop` for Claude Desktop, and on Windows a **Claude WORK** Start-menu entry with a coloured badge. Run `multi-clawd` on its own for a picker:
@@ -98,7 +103,8 @@ Sign in once (`claude-work`, then `/login`), and the crew starts using it. Each 
 | `multi-clawd crew` | Every task, how it's going, and the lead's handoff note |
 | `multi-clawd watch <id>` | Follow one agent live |
 | `multi-clawd clean` | Remove finished agents' worktrees and branches (`--all` for every one) |
-| `multi-clawd add <name>` | New account profile (`--code-only`, `--desktop-only`, `--fresh`) |
+| `multi-clawd add <name>` | New account profile, then sign it in (`--code-only`, `--desktop-only`, `--fresh`) |
+| `multi-clawd login <name>` | Sign a profile in to Claude Code |
 | `multi-clawd` | Pick an account and open Claude Code or Claude Desktop |
 | `multi-clawd list` | Every account and who it's signed in as |
 | `multi-clawd open <name>` | Claude Desktop as that account |
@@ -138,7 +144,9 @@ Profiles live in `%LOCALAPPDATA%\multi-clawd` (Windows), `~/Library/Application 
 
 ```sh
 npm test                      # runs against a stand-in Claude; no accounts needed
-node scripts/render-docs.mjs  # redraws the pictures in docs/ from real output
+node scripts/render-docs.mjs  # redraws the terminal pictures in docs/ from real output
+node scripts/render-chat.mjs run.jsonl   # draws docs/chat.svg and the banner from a real run's transcript
+python scripts/icon.py        # draws docs/icon.svg
 ```
 
 <p align="center"><img src="docs/icon.svg" alt="" width="40"><br><sub>MIT · not affiliated with Anthropic</sub></p>
