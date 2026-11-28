@@ -587,34 +587,6 @@ test("opening a profile brings it up to date with your setup, merging settings, 
   assert.deepEqual(profiles.autoSync("clean"), []);
 });
 
-test("usage counts this window's replies once each, and notices a usage limit", async () => {
-  const { usage, describe } = await import("../src/usage.js");
-  const dir = tmp("multi-clawd-usage-");
-  const project = path.join(dir, "projects", "C--game");
-  fs.mkdirSync(project, { recursive: true });
-  const at = (h) => new Date(Date.parse("2026-01-01T10:00:00Z") + h * 3600_000).toISOString();
-  const reply = (h, id, tokens) => ({ type: "assistant", timestamp: at(h), requestId: `r${id}`, message: { id: `m${id}`, usage: { input_tokens: tokens, output_tokens: 0 } } });
-  const lines = [
-    reply(-7, 0, 999), // an earlier window
-    reply(0.2, 1, 100),
-    reply(0.25, 1, 100), // the same reply, logged again while streaming
-    reply(1, 2, 50),
-    { type: "user", timestamp: at(1.1), message: { content: "hi" } },
-  ];
-  fs.writeFileSync(path.join(project, "a.jsonl"), lines.map((l) => JSON.stringify(l)).join("\n") + "\n");
-  const now = Date.parse(at(2));
-  const u = usage(dir, now);
-  assert.equal(u.messages, 2);
-  assert.equal(u.tokens, 150);
-  assert.equal(u.resetsAt, Date.parse("2026-01-01T15:00:00Z")); // from the hour the window opened
-  assert.equal(u.limited, false);
-  assert.match(describe(u), /^2 replies · 150 tokens · resets /);
-
-  fs.appendFileSync(path.join(project, "a.jsonl"), JSON.stringify({ type: "assistant", isApiErrorMessage: true, timestamp: at(1.5), message: { content: [{ type: "text", text: "You've hit your 5-hour limit · resets 3pm (UTC)" }] } }) + "\n");
-  assert.equal(describe(usage(dir, now)), "at its limit · resets 3pm");
-  assert.equal(usage(dir, Date.parse(at(6))), null); // the window closed, nothing new since
-});
-
 test("the account badge is set up unless you have your own status line, and says which account this is", async () => {
   const { profiles, paths, doctor } = await load();
   const chat = await import("../src/chat.js");
@@ -636,7 +608,27 @@ test("the account badge is set up unless you have your own status line, and says
     encoding: "utf8",
   });
   assert.match(out, /work/);
-  assert.match(out, /not used in the last 5h/);
+  assert.doesNotMatch(out, /crew/); // not in a project with a crew
   for (const setup of chat.setups()) chat.uninstall(setup);
   assert.equal(JSON.parse(fs.readFileSync(path.join(main, "settings.json"), "utf8")).statusLine, undefined);
+});
+
+test("the badge shows the crew's tasks for the project the session is in", async () => {
+  crewSetup();
+  process.env.FAKE_DELAY_MS = "3000";
+  try {
+    const crew = await import("../src/crew.js");
+    const dir = makeRepo();
+    const repo = crew.repoAt(dir);
+    crew.launch(crew.createTask(repo, { prompt: "slow work", account: "main" }));
+    const out = execFileSync(process.execPath, [path.join(here, "..", "bin", "multi-clawd.js"), "badge"], {
+      env: { ...process.env, NO_COLOR: "1" },
+      input: JSON.stringify({ workspace: { current_dir: dir } }),
+      encoding: "utf8",
+    });
+    assert.match(out, /^● main/);
+    assert.match(out, /crew 1 running/);
+  } finally {
+    delete process.env.FAKE_DELAY_MS;
+  }
 });

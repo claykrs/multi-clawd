@@ -9,7 +9,6 @@ import { doctor } from "../src/doctor.js";
 import { appHome, binDir, codeDir, desktopDir, findDesktop, isMac, isWindows, mainCode } from "../src/paths.js";
 import * as profiles from "../src/profiles.js";
 import * as registry from "../src/registry.js";
-import * as usage from "../src/usage.js";
 import { removeFromPath, removeShims, shimNames } from "../src/shims.js";
 import { c, hex, pick, table } from "../src/ui.js";
 import * as repos from "../src/repo.js";
@@ -31,7 +30,7 @@ ${c.bold("Accounts")}
       --code-only              only Claude Code
       --desktop-only           only Claude Desktop
       --fresh                  don't bring your settings, skills, plugins and MCP servers
-  multi-clawd list             every account, who it's signed in as, and its usage right now
+  multi-clawd list             every account and who it's signed in as
   multi-clawd open ${c.cyan("<name>")}      start Claude Desktop as that profile
   multi-clawd run ${c.cyan("<name>")} ...   start Claude Code as that profile (same as claude-<name>)
   multi-clawd move ${c.cyan("<name>")}      continue this folder's latest chat on another account
@@ -180,45 +179,40 @@ function add(name, flags) {
 
 function list() {
   const all = profiles.list();
-  const rows = [[c.dim("account"), c.dim("Claude Code"), c.dim("usage on this PC"), c.dim("Claude Desktop"), c.dim("commands")]];
-  const used = (dir) => {
-    const u = usage.usage(dir);
-    const text = usage.describe(u);
-    return u?.limited ? c.red(text) : u ? text : c.dim(text);
-  };
+  const rows = [[c.dim("account"), c.dim("Claude Code"), c.dim("Claude Desktop"), c.dim("commands")]];
   const main = profiles.mainAccount();
-  rows.push([`${hex("#d97757")("●")} main`, main || c.dim("not signed in"), used(mainCode().dir), findDesktop() ? "your normal app" : c.dim("—"), c.dim("claude")]);
+  rows.push([`${hex("#d97757")("●")} main`, main || c.dim("not signed in"), findDesktop() ? "your normal app" : c.dim("—"), c.dim("claude")]);
   for (const p of all) {
     const code = !p.code ? c.dim("—") : p.account.signedIn ? p.account.email || "signed in" : c.yellow("not signed in");
     const desktop = !p.desktop ? c.dim("—") : p.desktopUsed ? "set up" : c.yellow("not opened yet");
-    rows.push([`${hex(p.color)("●")} ${p.name}`, code, p.code ? used(codeDir(p.name)) : c.dim("—"), desktop, c.dim(shimNames(p.name, p).join(", "))]);
+    rows.push([`${hex(p.color)("●")} ${p.name}`, code, desktop, c.dim(shimNames(p.name, p).join(", "))]);
   }
   console.log(table(rows));
   if (all.length === 0) console.log(`\nAdd another account with: ${c.cyan("multi-clawd add <name>")}`);
 }
 
-// Claude Code's status line: which account this is, and its usage. Claude
-// Code runs it often, so the usage is worked out at most once a minute.
-async function badge() {
+// Claude Code's status line: which account this is and, in a project with a
+// crew, how its tasks stand. Claude Code sends the session's details on stdin.
+function badge() {
   const dir = process.env.CLAUDE_CONFIG_DIR;
   const name = dir ? Object.keys(registry.load().profiles).find((n) => sameDir(codeDir(n), dir)) || path.basename(dir) : "main";
-  const configDir = dir || mainCode().dir;
-  const cache = path.join(appHome(), "cache", `badge-${name}.json`);
-  let text = null;
+  let cwd = process.cwd();
   try {
-    const saved = JSON.parse(fs.readFileSync(cache, "utf8"));
-    if (Date.now() - saved.at < 60_000) text = saved.text;
+    const session = JSON.parse(fs.readFileSync(0, "utf8"));
+    cwd = session.workspace?.current_dir || session.cwd || cwd;
   } catch {}
-  if (text === null) {
-    text = usage.describe(usage.usage(configDir));
-    try {
-      fs.mkdirSync(path.dirname(cache), { recursive: true });
-      fs.writeFileSync(cache, JSON.stringify({ at: Date.now(), text }));
-    } catch {}
+  const parts = [`${hex(accountColor(name))("●")} ${c.bold(name)}`];
+  const email = name === "main" ? profiles.mainAccount() : profiles.codeAccount(dir).email;
+  if (email) parts[0] += c.dim(` ${email}`);
+  const repo = repos.repoAt(cwd);
+  if (repo) {
+    const tasks = crew.listTasks(repo);
+    const running = tasks.filter((t) => t.status === "running").length;
+    const review = tasks.filter((t) => t.status === "done").length;
+    const crewText = [running && `${running} running`, review && `${review} to review`].filter(Boolean).join(", ");
+    if (crewText) parts.push(`${c.cyan("crew")} ${crewText}`);
   }
-  const email = name === "main" ? profiles.mainAccount() : profiles.codeAccount(configDir).email;
-  const color = accountColor(name);
-  process.stdout.write(`${hex(color)("●")} ${c.bold(name)}${email ? c.dim(` ${email}`) : ""} ${c.dim("·")} ${text.includes("limit") ? c.red(text) : c.dim(text)}`);
+  process.stdout.write(parts.join(c.dim(" · ")));
 }
 
 function needProfile(name) {

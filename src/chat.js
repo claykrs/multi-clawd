@@ -56,7 +56,7 @@ const skillFile = (setup) => path.join(setup.dir, "skills", SKILL_NAME, "SKILL.m
 const settingsFile = (setup) => path.join(setup.dir, "settings.json");
 
 // The account badge: Claude Code's status line shows which account you're on
-// and its usage. Only set when you have no status line of your own.
+// and how the crew is doing. Only set when you have no status line of your own.
 export function badgeEntry() {
   return { type: "command", command: `"${process.execPath}" "${CLI}" badge`, padding: 0 };
 }
