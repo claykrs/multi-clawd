@@ -13,14 +13,14 @@ const tmp = (prefix) => fs.mkdtempSync(path.join(os.tmpdir(), prefix));
 // a fake machine: your normal Claude setup, a fake Claude Desktop, and a fake `claude`
 let main, fakeBin;
 beforeEach(() => {
-  const root = tmp("claude-alts-");
-  process.env.CLAUDE_ALTS_HOME = path.join(root, "alts");
-  process.env.CLAUDE_ALTS_USER_HOME = path.join(root, "home");
-  process.env.CLAUDE_ALTS_NO_PATH = "1";
-  process.env.CLAUDE_ALTS_NO_SHORTCUTS = "1";
+  const root = tmp("multi-clawd-");
+  process.env.MULTI_CLAWD_HOME = path.join(root, "alts");
+  process.env.MULTI_CLAWD_USER_HOME = path.join(root, "home");
+  process.env.MULTI_CLAWD_NO_PATH = "1";
+  process.env.MULTI_CLAWD_NO_SHORTCUTS = "1";
   main = path.join(root, "home", ".claude");
-  process.env.CLAUDE_ALTS_MAIN_CODE_DIR = main;
-  process.env.CLAUDE_ALTS_MAIN_CODE_JSON = path.join(root, "home", ".claude.json");
+  process.env.MULTI_CLAWD_MAIN_CODE_DIR = main;
+  process.env.MULTI_CLAWD_MAIN_CODE_JSON = path.join(root, "home", ".claude.json");
   fs.mkdirSync(path.join(main, "skills", "mine"), { recursive: true });
   fs.mkdirSync(path.join(main, "plugins"), { recursive: true });
   fs.mkdirSync(path.join(main, "projects", "secret-history"), { recursive: true });
@@ -32,14 +32,14 @@ beforeEach(() => {
     JSON.stringify({ plugins: { a: [{ installPath: path.join(main, "plugins", "cache", "a") }] } }),
   );
   fs.writeFileSync(
-    process.env.CLAUDE_ALTS_MAIN_CODE_JSON,
+    process.env.MULTI_CLAWD_MAIN_CODE_JSON,
     JSON.stringify({ oauthAccount: { emailAddress: "me@main.dev" }, mcpServers: { git: { command: "git-mcp" } } }),
   );
   const desktopData = path.join(root, "desktop-main");
   fs.mkdirSync(desktopData);
   fs.writeFileSync(path.join(desktopData, "claude_desktop_config.json"), '{"mcpServers":{}}');
-  process.env.CLAUDE_ALTS_DESKTOP_EXE = path.join(root, "Claude.exe");
-  process.env.CLAUDE_ALTS_DESKTOP_MAIN_DATA = desktopData;
+  process.env.MULTI_CLAWD_DESKTOP_EXE = path.join(root, "Claude.exe");
+  process.env.MULTI_CLAWD_DESKTOP_MAIN_DATA = desktopData;
 
   // `claude` that prints which config dir it was started with
   fakeBin = path.join(root, "fakebin");
@@ -87,7 +87,7 @@ test("the claude-<name> command starts claude with the profile's config dir", as
   profiles.add("work");
   const env = { ...process.env, PATH: `${fakeBin}${path.delimiter}${process.env.PATH}` };
   const shim = path.join(paths.binDir(), isWindows ? "claude-work.cmd" : "claude-work");
-  const cwd = tmp("claude-alts-cwd-"); // outside any git repo
+  const cwd = tmp("multi-clawd-cwd-"); // outside any git repo
   const out = isWindows
     ? execFileSync("cmd.exe", ["/d", "/c", shim, "--resume", "abc"], { env, cwd, encoding: "utf8" })
     : execFileSync(shim, ["--resume", "abc"], { env, cwd, encoding: "utf8" });
@@ -180,7 +180,7 @@ test("sync copies your current setup again but keeps the profile's sign-in", asy
   );
   fs.mkdirSync(path.join(main, "skills", "new"), { recursive: true });
   fs.writeFileSync(path.join(main, "skills", "new", "SKILL.md"), "# new");
-  const mainJson = process.env.CLAUDE_ALTS_MAIN_CODE_JSON;
+  const mainJson = process.env.MULTI_CLAWD_MAIN_CODE_JSON;
   const data = JSON.parse(fs.readFileSync(mainJson, "utf8"));
   data.mcpServers.docs = { command: "docs-mcp" };
   fs.writeFileSync(mainJson, JSON.stringify(data));
@@ -200,7 +200,7 @@ test("sync keeps a profile's own Claude Desktop preferences", async () => {
   const file = path.join(paths.desktopDir("work"), "claude_desktop_config.json");
   fs.writeFileSync(file, JSON.stringify({ preferences: { theme: "light" }, mcpServers: {} }));
   fs.writeFileSync(
-    path.join(process.env.CLAUDE_ALTS_DESKTOP_MAIN_DATA, "claude_desktop_config.json"),
+    path.join(process.env.MULTI_CLAWD_DESKTOP_MAIN_DATA, "claude_desktop_config.json"),
     JSON.stringify({ preferences: { theme: "dark" }, mcpServers: { fs: { command: "fs-mcp" } } }),
   );
   profiles.sync("work");
@@ -246,7 +246,7 @@ test("sync replaces plugins even when they hold read-only git objects", async ()
 // ---- several accounts, one project ----
 
 function makeRepo() {
-  const parent = tmp("claude-alts-team-");
+  const parent = tmp("multi-clawd-team-");
   const dir = path.join(parent, "game");
   fs.mkdirSync(dir);
   const run = (...args) => execFileSync("git", args, { cwd: dir, stdio: "pipe" });
@@ -270,7 +270,7 @@ test("each account gets its own worktree and branch, reused next time", async ()
   const repo = team.repoAt(makeRepo());
   const first = team.ensureWorktree(repo, "alt");
   assert.equal(first.created, true);
-  assert.equal(first.branch, "alts/alt");
+  assert.equal(first.branch, "clawd/alt");
   assert.equal(path.basename(first.dir), "game.alt");
   assert.ok(fs.existsSync(path.join(first.dir, "a.txt")));
   const again = team.ensureWorktree(repo, "alt");
@@ -319,7 +319,7 @@ test("merge brings an account's commits in, and refuses uncommitted work", async
   assert.equal(result.commits, 1);
   assert.ok(fs.existsSync(path.join(repo.top, "b.txt")));
   assert.ok(!fs.existsSync(tree.dir));
-  assert.doesNotMatch(execFileSync("git", ["branch"], { cwd: repo.top, encoding: "utf8" }), /alts\/alt/);
+  assert.doesNotMatch(execFileSync("git", ["branch"], { cwd: repo.top, encoding: "utf8" }), /clawd\/alt/);
 });
 
 test("merge stops on conflicts and leaves your branch untouched", async () => {
@@ -335,7 +335,7 @@ test("merge stops on conflicts and leaves your branch untouched", async () => {
   assert.equal(execFileSync("git", ["status", "--porcelain"], { cwd: repo.top, encoding: "utf8" }), "");
 });
 
-test("claude-alts run warns when another account is already working in the folder", async () => {
+test("multi-clawd run warns when another account is already working in the folder", async () => {
   const { profiles } = await load();
   const team = await import("../src/team.js");
   profiles.add("work");
@@ -343,7 +343,7 @@ test("claude-alts run warns when another account is already working in the folde
   const forget = team.recordSession(team.repoAt(dir), "alt", dir); // this test process stands in for alt
   try {
     const env = { ...process.env, PATH: `${fakeBin}${path.delimiter}${process.env.PATH}` };
-    const out = execFileSync(process.execPath, [path.join(here, "..", "bin", "claude-alts.js"), "run", "work"], {
+    const out = execFileSync(process.execPath, [path.join(here, "..", "bin", "multi-clawd.js"), "run", "work"], {
       env,
       cwd: dir,
       encoding: "utf8",
@@ -355,28 +355,28 @@ test("claude-alts run warns when another account is already working in the folde
   }
 });
 
-test("claude-alts team --no-open makes a worktree for each account", async () => {
+test("multi-clawd team --no-open makes a worktree for each account", async () => {
   const { profiles } = await load();
   profiles.add("work");
   profiles.add("alt");
   const dir = makeRepo();
-  const out = execFileSync(process.execPath, [path.join(here, "..", "bin", "claude-alts.js"), "team", "--no-open"], {
+  const out = execFileSync(process.execPath, [path.join(here, "..", "bin", "multi-clawd.js"), "team", "--no-open"], {
     cwd: dir,
     encoding: "utf8",
   });
   assert.match(out, /game\.alt/);
   assert.match(out, /game\.work/);
   const list = execFileSync("git", ["worktree", "list"], { cwd: dir, encoding: "utf8" });
-  assert.match(list, /alts\/alt/);
-  assert.match(list, /alts\/work/);
+  assert.match(list, /clawd\/alt/);
+  assert.match(list, /clawd\/work/);
 });
 
 // ---- one account leads, the others are agents ----
 
 const fakeClaude = path.join(here, "fakes", "claude.js");
 function crewSetup() {
-  process.env.CLAUDE_ALTS_CLAUDE = `"${process.execPath}" "${fakeClaude}"`;
-  process.env.CLAUDE_ALTS_ASSUME_SIGNED_IN = "1";
+  process.env.MULTI_CLAWD_CLAUDE = `"${process.execPath}" "${fakeClaude}"`;
+  process.env.MULTI_CLAWD_ASSUME_SIGNED_IN = "1";
 }
 
 test("agents work in parallel, each in its own worktree, and their leftovers get committed", async () => {
@@ -471,9 +471,9 @@ test("the lead's MCP server lists its tools and runs a delegated task to the end
   profiles.add("alt");
   const dir = makeRepo();
   const { spawn } = await import("node:child_process");
-  const server = spawn(process.execPath, [path.join(here, "..", "bin", "claude-alts.js"), "mcp"], {
+  const server = spawn(process.execPath, [path.join(here, "..", "bin", "multi-clawd.js"), "mcp"], {
     cwd: dir,
-    env: { ...process.env, CLAUDE_ALTS_LEAD: "main" },
+    env: { ...process.env, MULTI_CLAWD_LEAD: "main" },
     stdio: ["pipe", "pipe", "inherit"],
   });
   const pending = new Map();
@@ -513,5 +513,36 @@ test("the lead's MCP server lists its tools and runs a delegated task to the end
   } finally {
     server.stdin.end();
     server.kill();
+  }
+});
+
+test("the old claude-alts folder moves to multi-clawd, with commands rebuilt", async () => {
+  const { paths } = await load();
+  const root = tmp("multi-clawd-move-");
+  const saved = process.env.MULTI_CLAWD_HOME;
+  delete process.env.MULTI_CLAWD_HOME;
+  const savedLocal = process.env.LOCALAPPDATA;
+  const savedXdg = process.env.XDG_DATA_HOME;
+  process.env.LOCALAPPDATA = root;
+  process.env.XDG_DATA_HOME = root;
+  process.env.MULTI_CLAWD_USER_HOME = root;
+  try {
+    const home = paths.appHome();
+    const old = path.join(path.dirname(home), "claude-alts");
+    fs.mkdirSync(path.join(old, "profiles", "alt", "code"), { recursive: true });
+    fs.writeFileSync(path.join(old, "profiles", "alt", "code", ".credentials.json"), "{}");
+    fs.writeFileSync(path.join(old, "profiles.json"), JSON.stringify({ profiles: { alt: { code: true, desktop: false, color: "#2563eb" } } }));
+    const { migrateFromClaudeAlts } = await import("../src/migrate.js");
+    const moved = migrateFromClaudeAlts();
+    assert.ok(moved);
+    assert.ok(!fs.existsSync(old));
+    assert.ok(fs.existsSync(path.join(home, "profiles", "alt", "code", ".credentials.json")));
+    assert.ok(fs.existsSync(path.join(home, "bin", "claude-alt"))); // rebuilt for the new place
+    assert.equal(migrateFromClaudeAlts(), null); // only once
+  } finally {
+    process.env.MULTI_CLAWD_HOME = saved;
+    process.env.LOCALAPPDATA = savedLocal;
+    if (savedXdg === undefined) delete process.env.XDG_DATA_HOME;
+    else process.env.XDG_DATA_HOME = savedXdg;
   }
 });

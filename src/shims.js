@@ -12,7 +12,7 @@ import { fileURLToPath } from "node:url";
 import { binDir, desktopDir, isMac, isWindows } from "./paths.js";
 import { powershell } from "./powershell.js";
 
-const CLI = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "bin", "claude-alts.js");
+const CLI = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "bin", "multi-clawd.js");
 
 const sh = (value) => `'${String(value).replace(/'/g, `'\\''`)}'`;
 const cmdSafe = (value) => String(value).replace(/%/g, "%%");
@@ -29,26 +29,26 @@ export function shimFiles(name, profile, desktop) {
   const files = {};
   const bin = binDir();
   if (profile.code) {
-    // through `claude-alts run`, so a second account opening a folder another
+    // through `multi-clawd run`, so a second account opening a folder another
     // account is already working in gets warned (see team.js)
     if (isWindows) {
       files[path.join(bin, `claude-${name}.cmd`)] =
-        `@echo off\r\nrem claude-alts profile: ${name}\r\n"${cmdSafe(process.execPath)}" "${cmdSafe(CLI)}" run ${name} %*\r\n`;
+        `@echo off\r\nrem multi-clawd profile: ${name}\r\n"${cmdSafe(process.execPath)}" "${cmdSafe(CLI)}" run ${name} %*\r\n`;
     }
     files[path.join(bin, `claude-${name}`)] =
-      `#!/bin/sh\n# claude-alts profile: ${name}\nexec ${sh(process.execPath)} ${sh(CLI)} run ${name} "$@"\n`;
+      `#!/bin/sh\n# multi-clawd profile: ${name}\nexec ${sh(process.execPath)} ${sh(CLI)} run ${name} "$@"\n`;
   }
   if (profile.desktop && desktop) {
     const data = desktopDir(name);
     if (isWindows) {
       const cmdFile = path.join(bin, `claude-${name}-desktop.cmd`);
       files[cmdFile] =
-        `@echo off\r\nrem claude-alts profile: ${name}\r\nstart "" "${cmdSafe(desktop.exe)}" --user-data-dir="${cmdSafe(data)}"\r\n`;
+        `@echo off\r\nrem multi-clawd profile: ${name}\r\nstart "" "${cmdSafe(desktop.exe)}" --user-data-dir="${cmdSafe(data)}"\r\n`;
       files[path.join(bin, `claude-${name}-desktop`)] =
-        `#!/bin/sh\n# claude-alts profile: ${name}\nexec cmd.exe //c ${sh(cmdFile)}\n`;
+        `#!/bin/sh\n# multi-clawd profile: ${name}\nexec cmd.exe //c ${sh(cmdFile)}\n`;
     } else if (isMac) {
       files[path.join(bin, `claude-${name}-desktop`)] =
-        `#!/bin/sh\n# claude-alts profile: ${name}\nexec open -n -a ${sh(desktop.exe)} --args --user-data-dir=${sh(data)}\n`;
+        `#!/bin/sh\n# multi-clawd profile: ${name}\nexec open -n -a ${sh(desktop.exe)} --args --user-data-dir=${sh(data)}\n`;
     }
   }
   return files;
@@ -85,8 +85,8 @@ export function staleShims(name, profile, desktop) {
 
 // ---- PATH ----
 
-const MARK_START = "# >>> claude-alts >>>";
-const MARK_END = "# <<< claude-alts <<<";
+const MARK_START = "# >>> multi-clawd >>>";
+const MARK_END = "# <<< multi-clawd <<<";
 
 const WIN_PATH_SCRIPT = `
 $k = [Microsoft.Win32.Registry]::CurrentUser.OpenSubKey('Environment', $true)
@@ -103,20 +103,20 @@ if ($env:CA_MODE -eq 'add') {
 }
 $k.SetValue('Path', ($parts -join ';'), [Microsoft.Win32.RegistryValueKind]::ExpandString)
 # tell Explorer and new terminals that the environment changed
-[Environment]::SetEnvironmentVariable('CLAUDE_ALTS_REFRESH', '1', 'User')
-[Environment]::SetEnvironmentVariable('CLAUDE_ALTS_REFRESH', $null, 'User')
+[Environment]::SetEnvironmentVariable('MULTI_CLAWD_REFRESH', '1', 'User')
+[Environment]::SetEnvironmentVariable('MULTI_CLAWD_REFRESH', $null, 'User')
 'changed'
 `;
 
 function rcFiles() {
-  const home = process.env.CLAUDE_ALTS_USER_HOME || os.homedir();
+  const home = process.env.MULTI_CLAWD_USER_HOME || os.homedir();
   const files = [".zshrc", ".bashrc"].map((f) => path.join(home, f)).filter((f) => fs.existsSync(f));
   if (files.length === 0) files.push(path.join(home, isMac ? ".zshrc" : ".bashrc"));
   return files;
 }
 
 export function onPath() {
-  if (process.env.CLAUDE_ALTS_NO_PATH) return true;
+  if (process.env.MULTI_CLAWD_NO_PATH) return true;
   const dir = binDir();
   if (isWindows) return powershell(WIN_PATH_SCRIPT, { CA_DIR: dir, CA_MODE: "check" }) === "yes";
   return rcFiles().some((f) => fs.existsSync(f) && fs.readFileSync(f, "utf8").includes(MARK_START));
@@ -124,7 +124,7 @@ export function onPath() {
 
 // Returns true when PATH was changed (so new terminals are needed).
 export function addToPath() {
-  if (process.env.CLAUDE_ALTS_NO_PATH) return false;
+  if (process.env.MULTI_CLAWD_NO_PATH) return false;
   const dir = binDir();
   if (isWindows) return powershell(WIN_PATH_SCRIPT, { CA_DIR: dir, CA_MODE: "add" }) === "changed";
   let changed = false;
@@ -137,18 +137,22 @@ export function addToPath() {
   return changed;
 }
 
-export function removeFromPath() {
-  if (process.env.CLAUDE_ALTS_NO_PATH) return;
+// `dir` and the marker name default to this install; the move from the old
+// name (claude-alts) passes its own
+export function removeFromPath(dir = binDir(), name = "multi-clawd") {
+  if (process.env.MULTI_CLAWD_NO_PATH) return;
   if (isWindows) {
-    powershell(WIN_PATH_SCRIPT, { CA_DIR: binDir(), CA_MODE: "remove" });
+    powershell(WIN_PATH_SCRIPT, { CA_DIR: dir, CA_MODE: "remove" });
     return;
   }
+  const startMark = `# >>> ${name} >>>`;
+  const endMark = `# <<< ${name} <<<`;
   for (const file of rcFiles()) {
     if (!fs.existsSync(file)) continue;
     const text = fs.readFileSync(file, "utf8");
-    const start = text.indexOf(`\n${MARK_START}`);
-    const end = text.indexOf(MARK_END);
+    const start = text.indexOf(`\n${startMark}`);
+    const end = text.indexOf(endMark);
     if (start < 0 || end < 0) continue;
-    fs.writeFileSync(file, text.slice(0, start) + text.slice(end + MARK_END.length + 1));
+    fs.writeFileSync(file, text.slice(0, start) + text.slice(end + endMark.length + 1));
   }
 }

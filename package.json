@@ -1,10 +1,10 @@
 {
-  "name": "claude-alts",
-  "version": "0.4.0",
-  "description": "Run several Claude Desktop and Claude Code accounts side by side. Windows first, also macOS and Linux.",
+  "name": "multi-clawd",
+  "version": "0.5.0",
+  "description": "One Claude Code session leads, the rest work as its crew in parallel, on one account or several. Plus separate Claude Desktop and Claude Code accounts side by side. Windows first, also macOS and Linux.",
   "type": "module",
   "bin": {
-    "claude-alts": "bin/claude-alts.js"
+    "multi-clawd": "bin/multi-clawd.js"
   },
   "files": [
     "bin",
@@ -13,7 +13,7 @@
     "LICENSE"
   ],
   "scripts": {
-    "test": "node --test test/claude-alts.test.js"
+    "test": "node --test test/multi-clawd.test.js"
   },
   "engines": {
     "node": ">=20"
@@ -30,7 +30,7 @@
   ],
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/claykrs/claude-alts.git"
+    "url": "git+https://github.com/claykrs/multi-clawd.git"
   },
   "license": "MIT"
 }

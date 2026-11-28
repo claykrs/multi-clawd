@@ -1,10 +1,10 @@
 // The lead's tools, as a small MCP server over stdio (no dependencies).
-// Claude Code starts it for the lead: `claude-alts mcp`.
+// Claude Code starts it for the lead: `multi-clawd mcp`.
 import readline from "node:readline";
 import * as crew from "./crew.js";
 import { openTerminal } from "./team.js";
 
-const lead = () => process.env.CLAUDE_ALTS_LEAD || "main";
+const lead = () => process.env.MULTI_CLAWD_LEAD || "main";
 const repo = () => {
   const found = crew.repoAt(process.cwd());
   if (!found) throw new Error("The lead isn't inside a git repository; crew tasks need one.");

@@ -1,4 +1,4 @@
-// The supervisor for one crew task: `claude-alts _agent <task dir>`.
+// The supervisor for one crew task: `multi-clawd _agent <task dir>`.
 //
 // Runs Claude Code headless as the task's account, in the task's worktree,
 // and records everything in the task folder. When the account hits its usage
@@ -54,7 +54,7 @@ function describeTool(tool) {
   return `${tool.name}${target ? ` ${String(target).split("\n")[0].slice(0, 100)}` : ""}`;
 }
 
-const claudeCommand = () => process.env.CLAUDE_ALTS_CLAUDE || "claude";
+const claudeCommand = () => process.env.MULTI_CLAWD_CLAUDE || "claude";
 
 function runClaude(task, account, prompt, resume) {
   return new Promise((resolve) => {

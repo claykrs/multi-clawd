@@ -1,4 +1,4 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="340" viewBox="0 0 1280 340" role="img" aria-label="claude-alts: several Claude accounts, side by side">
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="340" viewBox="0 0 1280 340" role="img" aria-label="multi-clawd: one Claude leads, the rest work as its crew">
   <defs>
     <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
       <stop offset="0" stop-color="#0d1117"/>
@@ -16,37 +16,37 @@
   <rect width="1280" height="340" rx="18" fill="url(#glow)"/>
 
   <g font-family="Cascadia Mono, Consolas, SFMono-Regular, Menlo, monospace">
-    <text x="72" y="150" fill="#e6edf3" font-size="64" font-weight="700">claude<tspan fill="#d97757">-</tspan>alts</text>
-    <text x="74" y="200" fill="#9ba7b4" font-size="22">Several Claude accounts, side by side.</text>
-    <text x="74" y="232" fill="#9ba7b4" font-size="22">Claude Desktop and Claude Code. Windows first.</text>
-    <text x="74" y="280" fill="#3fb950" font-size="18">❯ <tspan fill="#e6edf3">npm install -g github:claykrs/claude-alts</tspan></text>
+    <text x="72" y="150" fill="#e6edf3" font-size="64" font-weight="700">multi<tspan fill="#d97757">-</tspan>clawd</text>
+    <text x="74" y="200" fill="#9ba7b4" font-size="22">One Claude leads, the rest work as its crew.</text>
+    <text x="74" y="232" fill="#9ba7b4" font-size="22">Several accounts or sessions, side by side.</text>
+    <text x="74" y="280" fill="#3fb950" font-size="18">❯ <tspan fill="#e6edf3">npm install -g github:claykrs/multi-clawd</tspan></text>
   </g>
 
-  <!-- three accounts as stacked windows, each name left showing -->
+  <!-- a lead and two agents as stacked windows, each name left showing -->
   <g font-family="Segoe UI, Helvetica, Arial, sans-serif" filter="url(#shadow)">
     <g transform="translate(730 34)">
       <rect width="420" height="120" rx="12" fill="#1c2128" stroke="#30363d"/>
       <circle cx="20" cy="18" r="5" fill="#ff5f57"/><circle cx="36" cy="18" r="5" fill="#febc2e"/><circle cx="52" cy="18" r="5" fill="#28c840"/>
       <circle cx="42" cy="60" r="20" fill="#d97757"/>
-      <text x="42" y="67" fill="#fff" font-size="19" font-weight="700" text-anchor="middle">M</text>
-      <text x="76" y="56" fill="#e6edf3" font-size="19" font-weight="600">Claude</text>
-      <text x="76" y="78" fill="#7d8590" font-size="14">you@personal.dev</text>
+      <text x="42" y="67" fill="#fff" font-size="19" font-weight="700" text-anchor="middle">L</text>
+      <text x="76" y="56" fill="#e6edf3" font-size="19" font-weight="600">Claude · lead</text>
+      <text x="76" y="78" fill="#7d8590" font-size="14">plans, reviews, merges</text>
     </g>
     <g transform="translate(780 124)">
       <rect width="420" height="120" rx="12" fill="#1c2128" stroke="#30363d"/>
       <circle cx="20" cy="18" r="5" fill="#ff5f57"/><circle cx="36" cy="18" r="5" fill="#febc2e"/><circle cx="52" cy="18" r="5" fill="#28c840"/>
       <circle cx="42" cy="60" r="20" fill="#2563eb"/>
-      <text x="42" y="67" fill="#fff" font-size="19" font-weight="700" text-anchor="middle">W</text>
-      <text x="76" y="56" fill="#e6edf3" font-size="19" font-weight="600">Claude WORK</text>
-      <text x="76" y="78" fill="#7d8590" font-size="14">you@company.com</text>
+      <text x="42" y="67" fill="#fff" font-size="19" font-weight="700" text-anchor="middle">1</text>
+      <text x="76" y="56" fill="#e6edf3" font-size="19" font-weight="600">agent · shop UI</text>
+      <text x="76" y="78" fill="#7d8590" font-size="14">own worktree, own branch</text>
     </g>
     <g transform="translate(830 214)">
       <rect width="420" height="100" rx="12" fill="#1c2128" stroke="#30363d"/>
       <circle cx="20" cy="18" r="5" fill="#ff5f57"/><circle cx="36" cy="18" r="5" fill="#febc2e"/><circle cx="52" cy="18" r="5" fill="#28c840"/>
       <circle cx="42" cy="60" r="20" fill="#16a34a"/>
-      <text x="42" y="67" fill="#fff" font-size="19" font-weight="700" text-anchor="middle">A</text>
-      <text x="76" y="56" fill="#e6edf3" font-size="19" font-weight="600">Claude ALT</text>
-      <text x="76" y="78" fill="#7d8590" font-size="14">a second Pro plan</text>
+      <text x="42" y="67" fill="#fff" font-size="19" font-weight="700" text-anchor="middle">2</text>
+      <text x="76" y="56" fill="#e6edf3" font-size="19" font-weight="600">agent · enemy waves</text>
+      <text x="76" y="78" fill="#7d8590" font-size="14">working in parallel</text>
     </g>
   </g>
 </svg>

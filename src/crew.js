@@ -2,7 +2,7 @@
 //
 // A task is one piece of work for one agent, in its own git worktree and branch
 // (crew/<id>), so agents never edit the same files. Each task is supervised by
-// a small detached process (`claude-alts _agent <dir>`, see agent.js) that runs
+// a small detached process (`multi-clawd _agent <dir>`, see agent.js) that runs
 // Claude Code headless, records what it does, hands the task to another account
 // when one runs out of usage, and commits whatever is left when it finishes.
 // Tasks live in the repo's .git folder, so they outlive the lead's session.
@@ -16,9 +16,9 @@ import { codeAccount } from "./profiles.js";
 import * as registry from "./registry.js";
 import { git, repoAt, tryGit } from "./team.js";
 
-export const CLI = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "bin", "claude-alts.js");
+export const CLI = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "bin", "multi-clawd.js");
 
-const crewDir = (repo) => path.join(repo.common, "claude-alts", "crew");
+const crewDir = (repo) => path.join(repo.common, "multi-clawd", "crew");
 const taskDir = (repo, id) => path.join(crewDir(repo), id);
 const taskFile = (dir) => path.join(dir, "task.json");
 
@@ -77,7 +77,7 @@ export function accounts({ isSignedIn } = {}) {
   const signed =
     isSignedIn ||
     ((name) =>
-      process.env.CLAUDE_ALTS_ASSUME_SIGNED_IN === "1" ||
+      process.env.MULTI_CLAWD_ASSUME_SIGNED_IN === "1" ||
       (name === "main" ? true : codeAccount(codeDir(name)).signedIn));
   const names = ["main", ...Object.entries(registry.load().profiles).filter(([, p]) => p.code).map(([n]) => n)];
   return names.filter((name) => signed(name));
@@ -222,7 +222,7 @@ export function merge(repo, id) {
   if (tryGit(repo.top, "status", "--porcelain", "--untracked-files=no")) {
     return { ok: false, reason: "The lead's checkout has uncommitted changes. Commit or stash them, then merge again." };
   }
-  const identity = tryGit(repo.top, "config", "user.email") ? [] : ["-c", "user.name=claude-alts", "-c", "user.email=claude-alts@localhost"];
+  const identity = tryGit(repo.top, "config", "user.email") ? [] : ["-c", "user.name=multi-clawd", "-c", "user.email=multi-clawd@localhost"];
   try {
     git(repo.top, ...identity, "merge", "--no-ff", "--no-edit", "-m", `Merge crew task ${id} (${task.account}): ${task.title}`, task.branch);
   } catch (error) {
@@ -253,7 +253,7 @@ function removeWorktree(repo, task) {
 export function commitLeftovers(dir, message) {
   if (!fs.existsSync(dir) || !tryGit(dir, "status", "--porcelain")) return false;
   git(dir, "add", "-A");
-  const identity = tryGit(dir, "config", "user.email") ? [] : ["-c", "user.name=claude-alts", "-c", "user.email=claude-alts@localhost"];
+  const identity = tryGit(dir, "config", "user.email") ? [] : ["-c", "user.name=multi-clawd", "-c", "user.email=multi-clawd@localhost"];
   git(dir, ...identity, "commit", "-q", "-m", message);
   return true;
 }

@@ -23,7 +23,7 @@ const CODE_SETUP = [
 export function add(name, { code = true, desktop = true, copySetup = true } = {}) {
   registry.checkName(name);
   const reg = registry.load();
-  if (reg.profiles[name]) throw new Error(`Profile "${name}" already exists. See: claude-alts list`);
+  if (reg.profiles[name]) throw new Error(`Profile "${name}" already exists. See: multi-clawd list`);
   const app = findDesktop();
   const wantDesktop = desktop && Boolean(app);
   if (!code && !wantDesktop) {
@@ -52,11 +52,11 @@ export function add(name, { code = true, desktop = true, copySetup = true } = {}
   registry.save(reg);
   const shims = writeShims(name, profile, app);
   let shortcut = null;
-  if (wantDesktop && isWindows && !process.env.CLAUDE_ALTS_NO_SHORTCUTS) {
+  if (wantDesktop && isWindows && !process.env.MULTI_CLAWD_NO_SHORTCUTS) {
     try {
       shortcut = makeShortcut(name, profile, app);
     } catch (error) {
-      notes.push(`Couldn't make the Start-menu shortcut (${error.message}). Run: claude-alts doctor --fix`);
+      notes.push(`Couldn't make the Start-menu shortcut (${error.message}). Run: multi-clawd doctor --fix`);
     }
   }
   const pathChanged = addToPath();
@@ -120,7 +120,7 @@ function mergeJson(file, fields) {
 // again, after you've changed them in your normal Claude. Sign-ins stay.
 export function sync(name) {
   const profile = registry.load().profiles[name];
-  if (!profile) throw new Error(`No profile "${name}". See: claude-alts list`);
+  if (!profile) throw new Error(`No profile "${name}". See: multi-clawd list`);
   const copied = [];
   if (profile.code) copied.push(...copyCodeSetup(codeDir(name)));
   if (profile.desktop && copyDesktopSetup(findDesktop(), desktopDir(name))) {
@@ -156,7 +156,7 @@ export function list() {
 
 export function remove(name, { keepData = false } = {}) {
   const reg = registry.load();
-  if (!reg.profiles[name]) throw new Error(`No profile "${name}". See: claude-alts list`);
+  if (!reg.profiles[name]) throw new Error(`No profile "${name}". See: multi-clawd list`);
   removeShims(name);
   if (isWindows) removeShortcut(name);
   if (!keepData) fs.rmSync(profileDir(name), { recursive: true, force: true });

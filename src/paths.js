@@ -3,32 +3,32 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 
-export const platform = process.env.CLAUDE_ALTS_PLATFORM || process.platform;
+export const platform = process.env.MULTI_CLAWD_PLATFORM || process.platform;
 export const isWindows = platform === "win32";
 export const isMac = platform === "darwin";
 
-const home = () => process.env.CLAUDE_ALTS_USER_HOME || os.homedir();
+const home = () => process.env.MULTI_CLAWD_USER_HOME || os.homedir();
 const localAppData = () => process.env.LOCALAPPDATA || path.join(home(), "AppData", "Local");
 const appData = () => process.env.APPDATA || path.join(home(), "AppData", "Roaming");
 
-// claude-alts' own folder: the registry, the shims and every profile's data.
-export function altsHome() {
-  if (process.env.CLAUDE_ALTS_HOME) return process.env.CLAUDE_ALTS_HOME;
-  if (isWindows) return path.join(localAppData(), "claude-alts");
-  if (isMac) return path.join(home(), "Library", "Application Support", "claude-alts");
-  return path.join(process.env.XDG_DATA_HOME || path.join(home(), ".local", "share"), "claude-alts");
+// multi-clawd' own folder: the registry, the shims and every profile's data.
+export function appHome() {
+  if (process.env.MULTI_CLAWD_HOME) return process.env.MULTI_CLAWD_HOME;
+  if (isWindows) return path.join(localAppData(), "multi-clawd");
+  if (isMac) return path.join(home(), "Library", "Application Support", "multi-clawd");
+  return path.join(process.env.XDG_DATA_HOME || path.join(home(), ".local", "share"), "multi-clawd");
 }
 
-export const binDir = () => path.join(altsHome(), "bin");
-export const iconDir = () => path.join(altsHome(), "icons");
-export const profileDir = (name) => path.join(altsHome(), "profiles", name);
+export const binDir = () => path.join(appHome(), "bin");
+export const iconDir = () => path.join(appHome(), "icons");
+export const profileDir = (name) => path.join(appHome(), "profiles", name);
 export const codeDir = (name) => path.join(profileDir(name), "code");
 export const desktopDir = (name) => path.join(profileDir(name), "desktop");
 
 // Your normal Claude Code setup: ~/.claude and ~/.claude.json.
 export function mainCode() {
-  const dir = process.env.CLAUDE_ALTS_MAIN_CODE_DIR || path.join(home(), ".claude");
-  const json = process.env.CLAUDE_ALTS_MAIN_CODE_JSON || path.join(home(), ".claude.json");
+  const dir = process.env.MULTI_CLAWD_MAIN_CODE_DIR || path.join(home(), ".claude");
+  const json = process.env.MULTI_CLAWD_MAIN_CODE_JSON || path.join(home(), ".claude.json");
   return { dir, json };
 }
 
@@ -37,11 +37,11 @@ export function mainCode() {
 //   classic - the older per-user installer in %LOCALAPPDATA%\AnthropicClaude
 //   mac     - Claude.app
 export function findDesktop() {
-  if (process.env.CLAUDE_ALTS_DESKTOP_EXE) {
+  if (process.env.MULTI_CLAWD_DESKTOP_EXE) {
     return {
       kind: "custom",
-      exe: process.env.CLAUDE_ALTS_DESKTOP_EXE,
-      mainData: process.env.CLAUDE_ALTS_DESKTOP_MAIN_DATA || null,
+      exe: process.env.MULTI_CLAWD_DESKTOP_EXE,
+      mainData: process.env.MULTI_CLAWD_DESKTOP_MAIN_DATA || null,
       iconPng: null,
     };
   }
@@ -78,7 +78,7 @@ function storeMainData() {
 }
 
 export function startMenuDir() {
-  return path.join(appData(), "Microsoft", "Windows", "Start Menu", "Programs", "Claude Alts");
+  return path.join(appData(), "Microsoft", "Windows", "Start Menu", "Programs", "multi-clawd");
 }
 
 // fs.existsSync is false for the Store app's launcher (an app execution

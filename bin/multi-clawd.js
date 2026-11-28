@@ -5,7 +5,7 @@ import path from "node:path";
 import readline from "node:readline/promises";
 import { fileURLToPath } from "node:url";
 import { doctor } from "../src/doctor.js";
-import { altsHome, binDir, codeDir, desktopDir, findDesktop, isMac, isWindows } from "../src/paths.js";
+import { appHome, binDir, codeDir, desktopDir, findDesktop, isMac, isWindows } from "../src/paths.js";
 import * as profiles from "../src/profiles.js";
 import * as registry from "../src/registry.js";
 import { removeFromPath, removeShims, shimNames } from "../src/shims.js";
@@ -14,48 +14,54 @@ import * as team from "../src/team.js";
 import * as crew from "../src/crew.js";
 import { parseLine, runAgent } from "../src/agent.js";
 import { LEAD_PROMPT, serve } from "../src/mcp.js";
+import { migrateFromClaudeAlts } from "../src/migrate.js";
 import { removeShortcut } from "../src/windows.js";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const version = JSON.parse(fs.readFileSync(path.join(here, "..", "package.json"), "utf8")).version;
 
-const HELP = `${c.bold("claude-alts")} ${c.dim(`v${version}`)} · several Claude accounts side by side
+const HELP = `${c.bold("multi-clawd")} ${c.dim(`v${version}`)} · one Claude leads, the rest work as its crew
 
 ${c.bold("Usage")}
-  claude-alts                  pick an account and open Claude Code or Claude Desktop
-  claude-alts add ${c.cyan("<name>")}       new profile (Claude Code, plus Claude Desktop if installed)
+  multi-clawd                  pick an account and open Claude Code or Claude Desktop
+  multi-clawd add ${c.cyan("<name>")}       new profile (Claude Code, plus Claude Desktop if installed)
       --code-only              only Claude Code
       --desktop-only           only Claude Desktop
       --fresh                  don't copy your settings, skills, plugins and MCP servers
-  claude-alts list             profiles and which account each is signed in as
-  claude-alts open ${c.cyan("<name>")}      start Claude Desktop as that profile
-  claude-alts run ${c.cyan("<name>")} ...   start Claude Code as that profile (same as claude-<name>)
-  claude-alts sync ${c.cyan("<name>")}      copy your current settings, skills, plugins and MCP servers again
+  multi-clawd list             profiles and which account each is signed in as
+  multi-clawd open ${c.cyan("<name>")}      start Claude Desktop as that profile
+  multi-clawd run ${c.cyan("<name>")} ...   start Claude Code as that profile (same as claude-<name>)
+  multi-clawd sync ${c.cyan("<name>")}      copy your current settings, skills, plugins and MCP servers again
 
 ${c.bold("Several accounts, one project")} ${c.dim("(run inside a git repo)")}
-  claude-alts team [names]     give each account its own worktree and open it in a new terminal
+  multi-clawd team [names]     give each account its own worktree and open it in a new terminal
       --no-open                just make the worktrees and print how to open them
-  claude-alts status           what each account has done: new commits, uncommitted files
-  claude-alts merge ${c.cyan("<name>")}     bring an account's work into your branch (--remove to clean up after)
+  multi-clawd status           what each account has done: new commits, uncommitted files
+  multi-clawd merge ${c.cyan("<name>")}     bring an account's work into your branch (--remove to clean up after)
 
 ${c.bold("One account leads, the others are its agents")} ${c.dim("(run inside a git repo)")}
-  claude-alts lead             chat with a lead that hands tasks to your other accounts
+  multi-clawd lead             chat with a lead that hands tasks to your other accounts
       --as ${c.cyan("<name>")}               which account leads (default: your normal Claude)
       --goal ${c.cyan('"..."')}             no chat: the lead works on the goal until it's done
-  claude-alts crew             every task the lead has handed out, and how it's going
-  claude-alts watch ${c.cyan("<id>")}       follow one agent's work live
+  multi-clawd crew             every task the lead has handed out, and how it's going
+  multi-clawd watch ${c.cyan("<id>")}       follow one agent's work live
 
-  claude-alts doctor [--fix]   find and repair broken shortcuts, commands and account mix-ups
-  claude-alts remove ${c.cyan("<name>")}    delete a profile and its data (--keep-data to keep it)
-  claude-alts uninstall        remove every command and shortcut (--delete-data too)
+  multi-clawd doctor [--fix]   find and repair broken shortcuts, commands and account mix-ups
+  multi-clawd remove ${c.cyan("<name>")}    delete a profile and its data (--keep-data to keep it)
+  multi-clawd uninstall        remove every command and shortcut (--delete-data too)
 
 Each profile also gets terminal commands: ${c.cyan("claude-<name>")} and ${c.cyan("claude-<name>-desktop")}.
-${c.dim(`Data: ${altsHome()}`)}`;
+${c.dim(`Data: ${appHome()}`)}`;
 
 async function main(argv) {
   const [command, ...rest] = argv;
   const flags = new Set(rest.filter((a) => a.startsWith("--")));
   const positional = rest.filter((a) => !a.startsWith("--"));
+  if (command !== "mcp" && command !== "_agent") {
+    const moved = migrateFromClaudeAlts();
+    if (moved) ok(`Moved your profiles from ${moved.old} to ${moved.now} and rebuilt their commands and shortcuts.
+`);
+  }
   switch (command) {
     case undefined:
       return process.stdin.isTTY && process.stdout.isTTY ? picker() : console.log(HELP);
@@ -101,7 +107,7 @@ async function main(argv) {
     case "-h":
       return console.log(HELP);
     default:
-      throw new Error(`Unknown command "${command}". See: claude-alts help`);
+      throw new Error(`Unknown command "${command}". See: multi-clawd help`);
   }
 }
 
@@ -119,7 +125,7 @@ function accounts() {
 async function picker() {
   const items = accounts();
   if (items.length === 1) {
-    console.log(`No profiles yet. Make one with: ${c.cyan("claude-alts add <name>")}\n`);
+    console.log(`No profiles yet. Make one with: ${c.cyan("multi-clawd add <name>")}\n`);
     return console.log(HELP);
   }
   const choice = await pick(items);
@@ -159,7 +165,7 @@ function add(name, flags) {
 
 function list() {
   const all = profiles.list();
-  if (all.length === 0) return console.log(`No profiles yet. Make one with: ${c.cyan("claude-alts add <name>")}`);
+  if (all.length === 0) return console.log(`No profiles yet. Make one with: ${c.cyan("multi-clawd add <name>")}`);
   const rows = [[c.dim("profile"), c.dim("Claude Code"), c.dim("Claude Desktop"), c.dim("commands")]];
   const main = profiles.mainAccount();
   rows.push([`${hex("#d97757")("●")} main`, main || c.dim("not signed in"), findDesktop() ? "your normal app" : c.dim("—"), c.dim("claude")]);
@@ -172,9 +178,9 @@ function list() {
 }
 
 function needProfile(name) {
-  if (!name) throw new Error("Which profile? See: claude-alts list");
+  if (!name) throw new Error("Which profile? See: multi-clawd list");
   const profile = registry.load().profiles[name];
-  if (!profile) throw new Error(`No profile "${name}". See: claude-alts list`);
+  if (!profile) throw new Error(`No profile "${name}". See: multi-clawd list`);
   return profile;
 }
 
@@ -228,7 +234,7 @@ async function run(name, args) {
         cwd = path.join(tree.dir, sub && !sub.startsWith("..") ? sub : "");
         if (!fs.existsSync(cwd)) cwd = tree.dir;
         ok(`${tree.created ? "Made" : "Using"} ${c.bold(who)}'s worktree ${c.cyan(tree.dir)} on branch ${c.cyan(tree.branch)}.`);
-        console.log(c.dim(`  Bring the work back later with: claude-alts merge ${who}\n`));
+        console.log(c.dim(`  Bring the work back later with: multi-clawd merge ${who}\n`));
       }
     }
     const here = team.repoAt(cwd);
@@ -269,12 +275,12 @@ function needRepo() {
   return repo;
 }
 
-// claude-alts team [names...]: a worktree per account, each opened in its own terminal
+// multi-clawd team [names...]: a worktree per account, each opened in its own terminal
 function teamUp(names, flags) {
   const repo = needRepo();
   const all = profiles.list().filter((p) => p.code);
   if (names.length === 0) names = all.map((p) => p.name);
-  if (names.length === 0) throw new Error("No Claude Code profiles yet. Make one with: claude-alts add <name>");
+  if (names.length === 0) throw new Error("No Claude Code profiles yet. Make one with: multi-clawd add <name>");
   for (const name of names) if (name !== "main") needProfile(name);
 
   console.log(`${c.bold(repo.name)} ${c.dim(`· ${names.length} account${names.length > 1 ? "s" : ""}, one worktree each`)}\n`);
@@ -292,7 +298,7 @@ function teamUp(names, flags) {
   }
   console.log(table(rows));
   console.log(`\n${c.dim("Each account has its own copy of the project, so they can't overwrite each other.")}`);
-  console.log(c.dim(`Check progress: claude-alts status    Bring work back: claude-alts merge <name>`));
+  console.log(c.dim(`Check progress: multi-clawd status    Bring work back: multi-clawd merge <name>`));
 }
 
 function status() {
@@ -300,7 +306,7 @@ function status() {
   const rows = team.teamStatus(repo);
   const here = team.sessions(repo).filter((s) => team.sameDir(s.dir, repo.main));
   if (here.length) console.log(`${c.dim("In your checkout:")} ${here.map((s) => c.bold(s.profile)).join(", ")}\n`);
-  if (rows.length === 0) return console.log(`No account worktrees in ${repo.name}. Start some with: ${c.cyan("claude-alts team")}`);
+  if (rows.length === 0) return console.log(`No account worktrees in ${repo.name}. Start some with: ${c.cyan("multi-clawd team")}`);
   const color = (name) => registry.load().profiles[name]?.color || "#d97757";
   console.log(
     table([
@@ -339,26 +345,27 @@ async function lead(rest) {
     if (!profile.code) throw new Error(`Profile "${as}" has no Claude Code part.`);
     env.CLAUDE_CONFIG_DIR = codeDir(as);
   }
-  const agents = crew.accounts().filter((a) => a !== as);
-  if (agents.length === 0) {
-    console.log(`${c.yellow("!")} No other signed-in account to hand tasks to, so ${as} will do the work itself.`);
-    console.log(c.dim("  Add one with: claude-alts add <name>, then sign it in with claude-<name> and /login\n"));
+  const agents = crew.accounts();
+  const others = agents.filter((a) => a !== as);
+  if (others.length === 0) {
+    console.log(c.dim(`Agents run on ${as} too, sharing its usage. Add another account with: multi-clawd add <name>
+`));
   }
 
   // the crew tools come from this same program, as an MCP server for the lead
-  const dir = path.join(repo.common, "claude-alts");
+  const dir = path.join(repo.common, "multi-clawd");
   fs.mkdirSync(dir, { recursive: true });
   const mcpFile = path.join(dir, "lead-mcp.json");
-  const serverEnv = { CLAUDE_ALTS_LEAD: as };
-  for (const key of Object.keys(process.env)) if (key.startsWith("CLAUDE_ALTS_") && key !== "CLAUDE_ALTS_LEAD") serverEnv[key] = process.env[key];
+  const serverEnv = { MULTI_CLAWD_LEAD: as };
+  for (const key of Object.keys(process.env)) if (key.startsWith("MULTI_CLAWD_") && key !== "MULTI_CLAWD_LEAD") serverEnv[key] = process.env[key];
   fs.writeFileSync(mcpFile, JSON.stringify({ mcpServers: { crew: { type: "stdio", command: process.execPath, args: [crew.CLI, "mcp"], env: serverEnv } } }, null, 2));
   const promptFile = path.join(dir, "lead-prompt.md");
   fs.writeFileSync(promptFile, LEAD_PROMPT);
 
   const q = (a) => (/^[\w@%+=:,./\\-]+$/.test(a) ? a : `"${a.replace(/"/g, '\\"')}"`);
   const args = ["--mcp-config", mcpFile, "--append-system-prompt-file", promptFile, "--allowedTools", "mcp__crew"];
-  const claude = process.env.CLAUDE_ALTS_CLAUDE || "claude";
-  console.log(`${hex("#d97757")("●")} ${c.bold(as)} leads ${c.bold(repo.name)} ${c.dim(`· agents: ${agents.join(", ") || "none"}`)}\n`);
+  const claude = process.env.MULTI_CLAWD_CLAUDE || "claude";
+  console.log(`${hex("#d97757")("●")} ${c.bold(as)} leads ${c.bold(repo.name)} ${c.dim(`· agents run on: ${agents.join(", ")}`)}\n`);
 
   if (!goal) {
     const child = spawn([claude, ...[...args, ...extra].map(q)].join(" "), { cwd: repo.top, env, stdio: "inherit", shell: true });
@@ -397,7 +404,7 @@ async function lead(rest) {
 function crewList() {
   const repo = needRepo();
   const tasks = crew.listTasks(repo);
-  if (tasks.length === 0) return console.log(`No crew tasks in ${repo.name} yet. Start a lead with: ${c.cyan("claude-alts lead")}`);
+  if (tasks.length === 0) return console.log(`No crew tasks in ${repo.name} yet. Start a lead with: ${c.cyan("multi-clawd lead")}`);
   const color = (name) => registry.load().profiles[name]?.color || "#d97757";
   const state = (s) => (s === "running" ? c.green(s) : s === "done" ? c.cyan(s) : s === "merged" ? c.dim(s) : s === "failed" ? c.red(s) : c.yellow(s));
   console.log(
@@ -409,7 +416,7 @@ function crewList() {
 }
 
 async function watch(id) {
-  if (!id) throw new Error("Which task? See: claude-alts crew");
+  if (!id) throw new Error("Which task? See: multi-clawd crew");
   const repo = needRepo();
   let task = crew.getTask(repo, id);
   console.log(`${c.bold(task.title)} ${c.dim(`· ${task.id} · ${task.account} · ${task.worktree}`)}\n`);
@@ -445,7 +452,7 @@ async function watch(id) {
 }
 
 function merge(name, flags) {
-  if (!name) throw new Error("Whose work? For example: claude-alts merge alt");
+  if (!name) throw new Error("Whose work? For example: multi-clawd merge alt");
   const repo = needRepo();
   const result = team.mergeFrom(repo, name, { remove: flags.has("--remove") });
   if (result.conflicts) {
@@ -476,7 +483,7 @@ function runDoctor(fix) {
     console.log(`  ${mark} ${p.profile ? `${c.bold(p.profile)}: ` : ""}${p.message}`);
   }
   const left = problems.filter((p) => p.fixable && !fixed.includes(p)).length;
-  if (left) console.log(`\nRun ${c.cyan("claude-alts doctor --fix")} to repair ${left === 1 ? "it" : `those ${left}`}.`);
+  if (left) console.log(`\nRun ${c.cyan("multi-clawd doctor --fix")} to repair ${left === 1 ? "it" : `those ${left}`}.`);
   if (problems.some((p) => !fixed.includes(p))) process.exitCode = 1;
 }
 
@@ -508,8 +515,8 @@ async function uninstall(flags) {
   }
   removeFromPath();
   fs.rmSync(binDir(), { recursive: true, force: true });
-  if (deleteData) fs.rmSync(altsHome(), { recursive: true, force: true });
-  ok(`Done. Then: ${c.cyan("npm uninstall -g claude-alts")}`);
+  if (deleteData) fs.rmSync(appHome(), { recursive: true, force: true });
+  ok(`Done. Then: ${c.cyan("npm uninstall -g multi-clawd")}`);
 }
 
 main(process.argv.slice(2)).catch((error) => {

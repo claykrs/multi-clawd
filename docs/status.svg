@@ -1,10 +1,10 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="757" height="156" viewBox="0 0 757 156" role="img" aria-label="claude-alts status">
+<svg xmlns="http://www.w3.org/2000/svg" width="757" height="156" viewBox="0 0 757 156" role="img" aria-label="multi-clawd status">
   <rect width="757" height="156" rx="12" fill="#0d1117"/>
   <rect x="0.5" y="0.5" width="756" height="155" rx="11.5" fill="none" stroke="#30363d"/>
   <circle cx="22" cy="20" r="6" fill="#ff5f57"/><circle cx="42" cy="20" r="6" fill="#febc2e"/><circle cx="62" cy="20" r="6" fill="#28c840"/>
-  <text x="378.5" y="25" fill="#7d8590" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="13" text-anchor="middle">claude-alts status</text>
+  <text x="378.5" y="25" fill="#7d8590" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="13" text-anchor="middle">multi-clawd status</text>
   <g font-family="Cascadia Mono, Consolas, SFMono-Regular, Menlo, monospace" font-size="14">
-  <text x="24" y="62" xml:space="preserve"><tspan fill="#3fb950">❯</tspan><tspan fill="#e6edf3"> claude-alts status</tspan></text>
+  <text x="24" y="62" xml:space="preserve"><tspan fill="#3fb950">❯</tspan><tspan fill="#e6edf3"> multi-clawd status</tspan></text>
   <text x="24" y="83" xml:space="preserve"><tspan fill="#7d8590">account</tspan><tspan fill="#e6edf3">   </tspan><tspan fill="#7d8590">state</tspan><tspan fill="#e6edf3">     </tspan><tspan fill="#7d8590">new commits</tspan><tspan fill="#e6edf3">   </tspan><tspan fill="#7d8590">uncommitted</tspan><tspan fill="#e6edf3">   </tspan><tspan fill="#7d8590">last commit</tspan></text>
   <text x="24" y="104" xml:space="preserve"><tspan fill="#16a34a">●</tspan><tspan fill="#e6edf3"> alt     </tspan><tspan fill="#3fb950">working</tspan><tspan fill="#e6edf3">   </tspan><tspan fill="#e6edf3" font-weight="700">1</tspan><tspan fill="#e6edf3">             </tspan><tspan fill="#d29922">2 files</tspan><tspan fill="#e6edf3">       </tspan><tspan fill="#7d8590">Spawn enemies in waves</tspan></text>
   <text x="24" y="125" xml:space="preserve"><tspan fill="#2563eb">●</tspan><tspan fill="#e6edf3"> work    </tspan><tspan fill="#7d8590">idle</tspan><tspan fill="#e6edf3">      </tspan><tspan fill="#e6edf3" font-weight="700">2</tspan><tspan fill="#e6edf3">             </tspan><tspan fill="#7d8590">none</tspan><tspan fill="#e6edf3">          </tspan><tspan fill="#7d8590">Test purchases with not enough coins</tspan></text>

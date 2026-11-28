@@ -1,5 +1,5 @@
 // Draws the README's terminal pictures from the program's real output.
-// Each scene runs claude-alts against a throwaway sandbox with made-up
+// Each scene runs multi-clawd against a throwaway sandbox with made-up
 // accounts, captures its coloured output, and writes it as an SVG terminal.
 //
 //   node scripts/render-docs.mjs
@@ -14,7 +14,7 @@ const out = path.join(root, "docs");
 fs.mkdirSync(out, { recursive: true });
 
 // ---- sandbox ----
-const sandbox = fs.mkdtempSync(path.join(os.tmpdir(), "claude-alts-docs-"));
+const sandbox = fs.mkdtempSync(path.join(os.tmpdir(), "multi-clawd-docs-"));
 const home = path.join(sandbox, "home");
 fs.mkdirSync(path.join(home, ".claude", "skills", "review"), { recursive: true });
 fs.writeFileSync(path.join(home, ".claude", "settings.json"), "{}");
@@ -30,20 +30,20 @@ fs.writeFileSync(path.join(desktopData, "claude_desktop_config.json"), '{"mcpSer
 const env = {
   ...process.env,
   FORCE_COLOR: "1",
-  CLAUDE_ALTS_PLATFORM: "win32",
-  CLAUDE_ALTS_HOME: path.join(sandbox, "alts"),
-  CLAUDE_ALTS_USER_HOME: home,
-  CLAUDE_ALTS_MAIN_CODE_DIR: path.join(home, ".claude"),
-  CLAUDE_ALTS_MAIN_CODE_JSON: path.join(home, ".claude.json"),
-  CLAUDE_ALTS_DESKTOP_EXE: "C:\\Users\\you\\AppData\\Local\\Microsoft\\WindowsApps\\claude-desktop.exe",
-  CLAUDE_ALTS_DESKTOP_MAIN_DATA: desktopData,
-  CLAUDE_ALTS_NO_PATH: "1",
-  CLAUDE_ALTS_NO_SHORTCUTS: "1",
+  MULTI_CLAWD_PLATFORM: "win32",
+  MULTI_CLAWD_HOME: path.join(sandbox, "alts"),
+  MULTI_CLAWD_USER_HOME: home,
+  MULTI_CLAWD_MAIN_CODE_DIR: path.join(home, ".claude"),
+  MULTI_CLAWD_MAIN_CODE_JSON: path.join(home, ".claude.json"),
+  MULTI_CLAWD_DESKTOP_EXE: "C:\\Users\\you\\AppData\\Local\\Microsoft\\WindowsApps\\claude-desktop.exe",
+  MULTI_CLAWD_DESKTOP_MAIN_DATA: desktopData,
+  MULTI_CLAWD_NO_PATH: "1",
+  MULTI_CLAWD_NO_SHORTCUTS: "1",
 };
 const cli = (...args) =>
-  execFileSync(process.execPath, [path.join(root, "bin", "claude-alts.js"), ...args], { env, encoding: "utf8" });
+  execFileSync(process.execPath, [path.join(root, "bin", "multi-clawd.js"), ...args], { env, encoding: "utf8" });
 const signIn = (name, email) => {
-  const dir = path.join(env.CLAUDE_ALTS_HOME, "profiles", name, "code");
+  const dir = path.join(env.MULTI_CLAWD_HOME, "profiles", name, "code");
   fs.writeFileSync(path.join(dir, ".credentials.json"), "{}");
   const file = path.join(dir, ".claude.json");
   const json = JSON.parse(fs.readFileSync(file, "utf8"));
@@ -55,10 +55,10 @@ cli("add", "alt");
 signIn("work", "you@company.com");
 const listOutput = cli("list");
 
-process.env.CLAUDE_ALTS_HOME = env.CLAUDE_ALTS_HOME;
-process.env.CLAUDE_ALTS_USER_HOME = home;
-process.env.CLAUDE_ALTS_MAIN_CODE_JSON = env.CLAUDE_ALTS_MAIN_CODE_JSON;
-process.env.CLAUDE_ALTS_DESKTOP_EXE = env.CLAUDE_ALTS_DESKTOP_EXE;
+process.env.MULTI_CLAWD_HOME = env.MULTI_CLAWD_HOME;
+process.env.MULTI_CLAWD_USER_HOME = home;
+process.env.MULTI_CLAWD_MAIN_CODE_JSON = env.MULTI_CLAWD_MAIN_CODE_JSON;
+process.env.MULTI_CLAWD_DESKTOP_EXE = env.MULTI_CLAWD_DESKTOP_EXE;
 process.env.FORCE_COLOR = "1";
 const { renderPicker } = await import("../src/ui.js");
 const profiles = await import("../src/profiles.js");
@@ -88,7 +88,7 @@ fs.writeFileSync(path.join(project, "README.md"), "# my game\n");
 g(project, "add", ".");
 g(project, "commit", "-q", "-m", "start");
 const teamCli = (...args) =>
-  execFileSync(process.execPath, [path.join(root, "bin", "claude-alts.js"), ...args], { env, cwd: project, encoding: "utf8" });
+  execFileSync(process.execPath, [path.join(root, "bin", "multi-clawd.js"), ...args], { env, cwd: project, encoding: "utf8" });
 teamCli("team", "--no-open");
 const commit = (dir, file, message) => {
   fs.writeFileSync(path.join(dir, file), "x\n");
@@ -187,8 +187,8 @@ ${body}
   console.log(`wrote docs/${name}`);
 }
 
-terminal("picker.svg", "claude-alts", "claude-alts", pickerOutput);
-terminal("add.svg", "claude-alts add", "claude-alts add work", addOutput);
-terminal("list.svg", "claude-alts list", "claude-alts list", listOutput);
-terminal("doctor.svg", "claude-alts doctor", "claude-alts doctor", doctorOutput);
-terminal("status.svg", "claude-alts status", "claude-alts status", statusOutput);
+terminal("picker.svg", "multi-clawd", "multi-clawd", pickerOutput);
+terminal("add.svg", "multi-clawd add", "multi-clawd add work", addOutput);
+terminal("list.svg", "multi-clawd list", "multi-clawd list", listOutput);
+terminal("doctor.svg", "multi-clawd doctor", "multi-clawd doctor", doctorOutput);
+terminal("status.svg", "multi-clawd status", "multi-clawd status", statusOutput);

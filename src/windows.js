@@ -112,7 +112,7 @@ export function makeShortcut(name, profile, desktop) {
     CA_EXE: desktop.exe,
     CA_ARGS: args(name),
     CA_ICON: `${ico || desktop.exe},0`,
-    CA_DESC: `Claude Desktop, ${name} profile (claude-alts)`,
+    CA_DESC: `Claude Desktop, ${name} profile (multi-clawd)`,
   });
   return lnk;
 }

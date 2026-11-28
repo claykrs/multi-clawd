@@ -2,9 +2,9 @@
 //
 // Two Claude Code sessions in the same folder edit the same files and trip over
 // each other. So each account works in its own git worktree (a second checkout
-// of the repo on its own branch), and claude-alts keeps track of who is where:
+// of the repo on its own branch), and multi-clawd keeps track of who is where:
 //
-//   sessions  every `claude-alts run` records itself in the repo's .git folder,
+//   sessions  every `multi-clawd run` records itself in the repo's .git folder,
 //             so a second account opening the same folder gets a warning
 //   team      gives each account a worktree and opens it in its own terminal
 //   status    what each account has done so far
@@ -51,7 +51,7 @@ export function repoAt(cwd) {
 
 // ---- sessions ----
 
-const sessionsDir = (repo) => path.join(repo.common, "claude-alts", "sessions");
+const sessionsDir = (repo) => path.join(repo.common, "multi-clawd", "sessions");
 
 function alive(pid) {
   try {
@@ -62,7 +62,7 @@ function alive(pid) {
   }
 }
 
-// Claude Code sessions claude-alts started in this repo that are still running.
+// Claude Code sessions multi-clawd started in this repo that are still running.
 export function sessions(repo) {
   const dir = sessionsDir(repo);
   if (!fs.existsSync(dir)) return [];
@@ -94,7 +94,7 @@ export function recordSession(repo, profile, dir, pid = process.pid) {
 
 // ---- worktrees ----
 
-export const branchFor = (profile) => `alts/${profile}`;
+export const branchFor = (profile) => `clawd/${profile}`;
 
 export function worktrees(repo) {
   const out = git(repo.main, "worktree", "list", "--porcelain");
@@ -113,7 +113,7 @@ export function worktreeFor(repo, profile) {
   return worktrees(repo).find((w) => w.branch === branchFor(profile)) ?? null;
 }
 
-// The account's own checkout: ../<repo>.<profile>, on branch alts/<profile>,
+// The account's own checkout: ../<repo>.<profile>, on branch clawd/<profile>,
 // started from the branch you're on. Reuses it if it's already there.
 export function ensureWorktree(repo, profile) {
   const existing = worktreeFor(repo, profile);
@@ -135,9 +135,9 @@ export function teamStatus(repo) {
   const current = git(repo.top, "rev-parse", "--abbrev-ref", "HEAD");
   const live = sessions(repo);
   return worktrees(repo)
-    .filter((w) => w.branch?.startsWith("alts/"))
+    .filter((w) => w.branch?.startsWith("clawd/"))
     .map((w) => {
-      const profile = w.branch.slice("alts/".length);
+      const profile = w.branch.slice("clawd/".length);
       const ahead = Number(tryGit(repo.main, "rev-list", "--count", `${current}..${w.branch}`) ?? 0);
       const behind = Number(tryGit(repo.main, "rev-list", "--count", `${w.branch}..${current}`) ?? 0);
       const dirty = (tryGit(w.dir, "status", "--porcelain") ?? "").split("\n").filter(Boolean).length;
@@ -153,7 +153,7 @@ export function mergeFrom(repo, profile, { remove = false } = {}) {
   const tree = worktreeFor(repo, profile);
   const branch = branchFor(profile);
   if (!tree && !tryGit(repo.main, "rev-parse", "--verify", "--quiet", `refs/heads/${branch}`)) {
-    throw new Error(`${profile} has no branch here. Start one with: claude-alts team ${profile}`);
+    throw new Error(`${profile} has no branch here. Start one with: multi-clawd team ${profile}`);
   }
   if (norm(repo.top) === norm(tree?.dir ?? "")) throw new Error(`Run merge from your own checkout, not from ${profile}'s.`);
   if (tree && tryGit(tree.dir, "status", "--porcelain")) {
@@ -170,7 +170,7 @@ export function mergeFrom(repo, profile, { remove = false } = {}) {
   // your own git identity when you have one; a stand-in only when you don't
   const identity = tryGit(repo.top, "config", "user.email")
     ? []
-    : ["-c", "user.name=claude-alts", "-c", "user.email=claude-alts@localhost"];
+    : ["-c", "user.name=multi-clawd", "-c", "user.email=multi-clawd@localhost"];
   try {
     execFileSync(
       "git",
@@ -201,7 +201,7 @@ export function openTerminal(title, dir, command) {
     if (isWindows) {
       // the command goes in a small .cmd file: quotes inside spawn arguments
       // reach cmd.exe escaped as \" and break it
-      const launcher = path.join(os.tmpdir(), `claude-alts-${title.replace(/[^\w.-]+/g, "-")}.cmd`);
+      const launcher = path.join(os.tmpdir(), `multi-clawd-${title.replace(/[^\w.-]+/g, "-")}.cmd`);
       fs.writeFileSync(launcher, `@echo off\r\ntitle ${title.replace(/[&|<>^%]/g, "")}\r\ncd /d "${dir}"\r\n${command}\r\n`);
       const wt = tryWhere("wt.exe");
       const child = wt

@@ -1,4 +1,4 @@
-// Terminal output: colours, and the account picker `claude-alts` opens on its own.
+// Terminal output: colours, and the account picker `multi-clawd` opens on its own.
 import readline from "node:readline";
 
 const useColor = () =>
@@ -65,7 +65,7 @@ export function pickerKey(state, key) {
 }
 
 export function renderPicker(state) {
-  const lines = [`${c.bold("claude-alts")} ${c.dim("· which account?")}`, ""];
+  const lines = [`${c.bold("multi-clawd")} ${c.dim("· which account?")}`, ""];
   const rows = state.items.map((item, i) => {
     const selected = i === state.index;
     const pointer = selected ? c.cyan("❯") : " ";

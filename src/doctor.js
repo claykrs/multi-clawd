@@ -26,7 +26,7 @@ export function doctor({ fix = false } = {}) {
 
   const names = Object.keys(reg.profiles);
   if (names.length && !onPath()) {
-    report(null, "The claude-alts commands folder isn't on your PATH", () => addToPath());
+    report(null, "The multi-clawd commands folder isn't on your PATH", () => addToPath());
   }
 
   // the same account in two places is how "I'm on the wrong account" happens
@@ -68,7 +68,7 @@ export function doctor({ fix = false } = {}) {
             fs.mkdirSync(desktopDir(name), { recursive: true }),
           );
         }
-        if (isWindows && !process.env.CLAUDE_ALTS_NO_SHORTCUTS) {
+        if (isWindows && !process.env.MULTI_CLAWD_NO_SHORTCUTS) {
           const problem = shortcutProblem(name, app);
           if (problem) report(name, problem, () => makeShortcut(name, profile, app));
         }

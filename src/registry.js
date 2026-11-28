@@ -1,9 +1,9 @@
 // profiles.json: the list of profiles and what each one has.
 import fs from "node:fs";
 import path from "node:path";
-import { altsHome } from "./paths.js";
+import { appHome } from "./paths.js";
 
-const file = () => path.join(altsHome(), "profiles.json");
+const file = () => path.join(appHome(), "profiles.json");
 
 export function load() {
   try {
@@ -15,7 +15,7 @@ export function load() {
 }
 
 export function save(registry) {
-  fs.mkdirSync(altsHome(), { recursive: true });
+  fs.mkdirSync(appHome(), { recursive: true });
   const tmp = `${file()}.tmp`;
   fs.writeFileSync(tmp, JSON.stringify(registry, null, 2) + "\n");
   fs.renameSync(tmp, file());
@@ -24,7 +24,7 @@ export function save(registry) {
 export const RESERVED = new Set(["main", "default", "claude", "alts", "desktop", "code"]);
 
 export function checkName(name) {
-  if (!name) throw new Error("Give the profile a name, for example: claude-alts add work");
+  if (!name) throw new Error("Give the profile a name, for example: multi-clawd add work");
   if (!/^[a-z0-9][a-z0-9-]{0,23}$/.test(name)) {
     throw new Error(`"${name}" isn't a valid name. Use lowercase letters, digits and dashes (up to 24).`);
   }
