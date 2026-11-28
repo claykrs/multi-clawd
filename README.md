@@ -55,6 +55,25 @@ The commands work in PowerShell, cmd and Git Bash on Windows, and in zsh and bas
 
 <p align="center"><img src="docs/list.svg" alt="claude-alts list"></p>
 
+## Several accounts on one project
+
+Two Claude Code sessions in the same folder edit the same files and undo each other's work. claude-alts gives each account its own **git worktree**: a second copy of the project on its own branch, sharing the same history. They can work at the same time, and each one uses its own account's usage limit.
+
+```powershell
+cd my-game
+claude-alts team work alt      # a worktree each, opened in new terminal tabs
+```
+
+- **`team`** makes `../my-game.work` on branch `alts/work`, and the same for `alt`, starting from the branch you're on. Then it opens each one in its own Windows Terminal tab (a Terminal window on macOS) with that account already running. Leave out the names to bring in every account.
+- **`status`** shows what each account has done so far, and which ones are working right now:
+
+  <p align="center"><img src="docs/status.svg" alt="claude-alts status"></p>
+
+- **`merge alt`** brings `alt`'s commits into your branch. If its changes clash with yours, it stops and lists the files, and nothing is changed. It won't merge work that `alt` hasn't committed yet. Add `--remove` to delete the worktree and branch afterwards.
+- **A warning when two accounts collide.** Open a second account in a folder another one is already working in, from `claude-<name>`, the picker or `claude-alts run`, and claude-alts stops to ask. It offers to move the new one into its own worktree, or to share the folder anyway.
+
+Your project's `CLAUDE.md` is in every worktree, so all the accounts follow the same instructions.
+
 ## `doctor` catches the mix-ups
 
 Claude updates itself and installs move around, so `claude-alts doctor` checks for:
@@ -79,6 +98,9 @@ Claude updates itself and installs move around, so `claude-alts doctor` checks f
 | `claude-alts open <name>` | Start Claude Desktop as that profile |
 | `claude-alts run <name> [args]` | Start Claude Code as that profile |
 | `claude-alts sync <name>` | Copy your current setup into the profile again |
+| `claude-alts team [names]` | Give each account its own worktree of this repo and open it (`--no-open` to just make them) |
+| `claude-alts status` | What each account has done in this repo |
+| `claude-alts merge <name>` | Bring an account's work into your branch (`--remove` to clean up after) |
 | `claude-alts doctor [--fix]` | Find and repair what drifted |
 | `claude-alts remove <name>` | Delete a profile (`--keep-data` keeps its files) |
 | `claude-alts uninstall` | Remove every command and shortcut (`--delete-data` too) |

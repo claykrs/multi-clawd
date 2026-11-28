@@ -4,7 +4,9 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { beforeEach, test } from "node:test";
+import { fileURLToPath } from "node:url";
 
+const here = path.dirname(fileURLToPath(import.meta.url));
 const isWindows = process.platform === "win32";
 const tmp = (prefix) => fs.mkdtempSync(path.join(os.tmpdir(), prefix));
 
@@ -85,9 +87,10 @@ test("the claude-<name> command starts claude with the profile's config dir", as
   profiles.add("work");
   const env = { ...process.env, PATH: `${fakeBin}${path.delimiter}${process.env.PATH}` };
   const shim = path.join(paths.binDir(), isWindows ? "claude-work.cmd" : "claude-work");
+  const cwd = tmp("claude-alts-cwd-"); // outside any git repo
   const out = isWindows
-    ? execFileSync("cmd.exe", ["/d", "/c", shim, "--resume", "abc"], { env, encoding: "utf8" })
-    : execFileSync(shim, ["--resume", "abc"], { env, encoding: "utf8" });
+    ? execFileSync("cmd.exe", ["/d", "/c", shim, "--resume", "abc"], { env, cwd, encoding: "utf8" })
+    : execFileSync(shim, ["--resume", "abc"], { env, cwd, encoding: "utf8" });
   assert.match(out, /CONFIG=.*profiles[\\/]work[\\/]code/);
   assert.match(out, /ARGS=--resume abc/);
 });
@@ -238,4 +241,132 @@ test("sync replaces plugins even when they hold read-only git objects", async ()
   profiles.sync("work");
   const copy = path.join(paths.codeDir("work"), "plugins", "marketplaces", "m", ".git", "objects", "pack", "pack-1.pack");
   assert.equal(fs.readFileSync(copy, "utf8"), "v2");
+});
+
+// ---- several accounts, one project ----
+
+function makeRepo() {
+  const parent = tmp("claude-alts-team-");
+  const dir = path.join(parent, "game");
+  fs.mkdirSync(dir);
+  const run = (...args) => execFileSync("git", args, { cwd: dir, stdio: "pipe" });
+  run("init", "-q", "-b", "main");
+  run("config", "user.name", "you");
+  run("config", "user.email", "you@x.dev");
+  fs.writeFileSync(path.join(dir, "a.txt"), "one\n");
+  run("add", ".");
+  run("commit", "-q", "-m", "start");
+  return fs.realpathSync(dir);
+}
+const commitIn = (dir, file, text, message) => {
+  fs.writeFileSync(path.join(dir, file), text);
+  execFileSync("git", ["add", "."], { cwd: dir });
+  execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@x", "commit", "-q", "-m", message], { cwd: dir });
+};
+const sameDir = (a, b) => path.resolve(a).toLowerCase() === path.resolve(b).toLowerCase();
+
+test("each account gets its own worktree and branch, reused next time", async () => {
+  const team = await import("../src/team.js");
+  const repo = team.repoAt(makeRepo());
+  const first = team.ensureWorktree(repo, "alt");
+  assert.equal(first.created, true);
+  assert.equal(first.branch, "alts/alt");
+  assert.equal(path.basename(first.dir), "game.alt");
+  assert.ok(fs.existsSync(path.join(first.dir, "a.txt")));
+  const again = team.ensureWorktree(repo, "alt");
+  assert.equal(again.created, false);
+  assert.ok(sameDir(again.dir, first.dir));
+  // from inside the worktree, it's still the same project
+  assert.ok(sameDir(team.repoAt(first.dir).main, repo.main));
+});
+
+test("a second account in the same folder is noticed; dead sessions are forgotten", async () => {
+  const team = await import("../src/team.js");
+  const repo = team.repoAt(makeRepo());
+  const forget = team.recordSession(repo, "alt", repo.top);
+  assert.deepEqual(team.othersHere(repo, repo.top, "work").map((s) => s.profile), ["alt"]);
+  assert.deepEqual(team.othersHere(repo, repo.top, "alt"), []); // yourself doesn't count
+  forget();
+  assert.deepEqual(team.othersHere(repo, repo.top, "work"), []);
+  team.recordSession(repo, "ghost", repo.top, 999999); // a pid that isn't running
+  assert.deepEqual(team.sessions(repo), []);
+});
+
+test("status shows new commits and uncommitted files per account", async () => {
+  const team = await import("../src/team.js");
+  const repo = team.repoAt(makeRepo());
+  const tree = team.ensureWorktree(repo, "alt");
+  commitIn(tree.dir, "b.txt", "two\n", "add b");
+  fs.writeFileSync(path.join(tree.dir, "c.txt"), "draft\n");
+  const [row] = team.teamStatus(repo);
+  assert.equal(row.profile, "alt");
+  assert.equal(row.ahead, 1);
+  assert.equal(row.dirty, 1);
+  assert.equal(row.last, "add b");
+});
+
+test("merge brings an account's commits in, and refuses uncommitted work", async () => {
+  const team = await import("../src/team.js");
+  const repo = team.repoAt(makeRepo());
+  const tree = team.ensureWorktree(repo, "alt");
+  commitIn(tree.dir, "b.txt", "two\n", "add b");
+  fs.writeFileSync(path.join(tree.dir, "draft.txt"), "x\n");
+  execFileSync("git", ["add", "."], { cwd: tree.dir });
+  assert.throws(() => team.mergeFrom(repo, "alt"), /uncommitted changes/);
+  execFileSync("git", ["reset", "-q", "--hard"], { cwd: tree.dir });
+  const result = team.mergeFrom(repo, "alt", { remove: true });
+  assert.equal(result.merged, true);
+  assert.equal(result.commits, 1);
+  assert.ok(fs.existsSync(path.join(repo.top, "b.txt")));
+  assert.ok(!fs.existsSync(tree.dir));
+  assert.doesNotMatch(execFileSync("git", ["branch"], { cwd: repo.top, encoding: "utf8" }), /alts\/alt/);
+});
+
+test("merge stops on conflicts and leaves your branch untouched", async () => {
+  const team = await import("../src/team.js");
+  const repo = team.repoAt(makeRepo());
+  const tree = team.ensureWorktree(repo, "alt");
+  commitIn(tree.dir, "a.txt", "theirs\n", "alt edits a");
+  commitIn(repo.top, "a.txt", "mine\n", "you edit a");
+  const result = team.mergeFrom(repo, "alt");
+  assert.equal(result.merged, false);
+  assert.deepEqual(result.conflicts, ["a.txt"]);
+  assert.equal(fs.readFileSync(path.join(repo.top, "a.txt"), "utf8").replace(/\r/g, ""), "mine\n");
+  assert.equal(execFileSync("git", ["status", "--porcelain"], { cwd: repo.top, encoding: "utf8" }), "");
+});
+
+test("claude-alts run warns when another account is already working in the folder", async () => {
+  const { profiles } = await load();
+  const team = await import("../src/team.js");
+  profiles.add("work");
+  const dir = makeRepo();
+  const forget = team.recordSession(team.repoAt(dir), "alt", dir); // this test process stands in for alt
+  try {
+    const env = { ...process.env, PATH: `${fakeBin}${path.delimiter}${process.env.PATH}` };
+    const out = execFileSync(process.execPath, [path.join(here, "..", "bin", "claude-alts.js"), "run", "work"], {
+      env,
+      cwd: dir,
+      encoding: "utf8",
+    });
+    assert.match(out, /alt.*is already working in this folder/);
+    assert.match(out, /CONFIG=.*profiles.work.code/); // no terminal to ask in, so it carries on here
+  } finally {
+    forget();
+  }
+});
+
+test("claude-alts team --no-open makes a worktree for each account", async () => {
+  const { profiles } = await load();
+  profiles.add("work");
+  profiles.add("alt");
+  const dir = makeRepo();
+  const out = execFileSync(process.execPath, [path.join(here, "..", "bin", "claude-alts.js"), "team", "--no-open"], {
+    cwd: dir,
+    encoding: "utf8",
+  });
+  assert.match(out, /game\.alt/);
+  assert.match(out, /game\.work/);
+  const list = execFileSync("git", ["worktree", "list"], { cwd: dir, encoding: "utf8" });
+  assert.match(list, /alts\/alt/);
+  assert.match(list, /alts\/work/);
 });

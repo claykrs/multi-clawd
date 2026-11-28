@@ -77,6 +77,37 @@ try {
   doctorOutput = error.stdout; // doctor exits 1 when it finds something
 }
 
+// two accounts on one project: work has committed, alt is mid-change
+const project = path.join(sandbox, "projects", "my-game");
+fs.mkdirSync(project, { recursive: true });
+const g = (cwd, ...args) => execFileSync("git", args, { cwd, stdio: "pipe" });
+g(project, "init", "-q", "-b", "main");
+g(project, "config", "user.name", "you");
+g(project, "config", "user.email", "you@personal.dev");
+fs.writeFileSync(path.join(project, "README.md"), "# my game\n");
+g(project, "add", ".");
+g(project, "commit", "-q", "-m", "start");
+const teamCli = (...args) =>
+  execFileSync(process.execPath, [path.join(root, "bin", "claude-alts.js"), ...args], { env, cwd: project, encoding: "utf8" });
+teamCli("team", "--no-open");
+const commit = (dir, file, message) => {
+  fs.writeFileSync(path.join(dir, file), "x\n");
+  g(dir, "add", ".");
+  g(dir, "-c", "user.name=t", "-c", "user.email=t@x", "commit", "-q", "-m", message);
+};
+const workTree = path.join(sandbox, "projects", "my-game.work");
+const altTree = path.join(sandbox, "projects", "my-game.alt");
+commit(workTree, "shop.lua", "Add the shop UI and purchase flow");
+commit(workTree, "shop_test.lua", "Test purchases with not enough coins");
+commit(altTree, "enemies.lua", "Spawn enemies in waves");
+fs.writeFileSync(path.join(altTree, "boss.lua"), "-- wip\n");
+fs.writeFileSync(path.join(altTree, "waves.lua"), "-- wip\n");
+// this script stands in for alt's running Claude Code
+const team = await import("../src/team.js");
+const forgetAlt = team.recordSession(team.repoAt(altTree), "alt", altTree);
+const statusOutput = teamCli("status");
+forgetAlt();
+
 fs.rmSync(sandbox, { recursive: true, force: true });
 
 // ---- ANSI to SVG ----
@@ -160,3 +191,4 @@ terminal("picker.svg", "claude-alts", "claude-alts", pickerOutput);
 terminal("add.svg", "claude-alts add", "claude-alts add work", addOutput);
 terminal("list.svg", "claude-alts list", "claude-alts list", listOutput);
 terminal("doctor.svg", "claude-alts doctor", "claude-alts doctor", doctorOutput);
+terminal("status.svg", "claude-alts status", "claude-alts status", statusOutput);

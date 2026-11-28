@@ -8,8 +8,11 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { binDir, codeDir, desktopDir, isMac, isWindows } from "./paths.js";
+import { fileURLToPath } from "node:url";
+import { binDir, desktopDir, isMac, isWindows } from "./paths.js";
 import { powershell } from "./powershell.js";
+
+const CLI = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "bin", "claude-alts.js");
 
 const sh = (value) => `'${String(value).replace(/'/g, `'\\''`)}'`;
 const cmdSafe = (value) => String(value).replace(/%/g, "%%");
@@ -26,13 +29,14 @@ export function shimFiles(name, profile, desktop) {
   const files = {};
   const bin = binDir();
   if (profile.code) {
-    const dir = codeDir(name);
+    // through `claude-alts run`, so a second account opening a folder another
+    // account is already working in gets warned (see team.js)
     if (isWindows) {
       files[path.join(bin, `claude-${name}.cmd`)] =
-        `@echo off\r\nrem claude-alts profile: ${name}\r\nsetlocal\r\nset "CLAUDE_CONFIG_DIR=${cmdSafe(dir)}"\r\nclaude %*\r\n`;
+        `@echo off\r\nrem claude-alts profile: ${name}\r\n"${cmdSafe(process.execPath)}" "${cmdSafe(CLI)}" run ${name} %*\r\n`;
     }
     files[path.join(bin, `claude-${name}`)] =
-      `#!/bin/sh\n# claude-alts profile: ${name}\nCLAUDE_CONFIG_DIR=${sh(dir)} exec claude "$@"\n`;
+      `#!/bin/sh\n# claude-alts profile: ${name}\nexec ${sh(process.execPath)} ${sh(CLI)} run ${name} "$@"\n`;
   }
   if (profile.desktop && desktop) {
     const data = desktopDir(name);
