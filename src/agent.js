@@ -10,7 +10,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { codeDir } from "./paths.js";
 import { commitLeftovers, logFile, pickAccount, readTask, writeTask } from "./crew.js";
-import { repoAt } from "./team.js";
+import { repoAt } from "./repo.js";
 
 export const AGENT_RULES = `
 

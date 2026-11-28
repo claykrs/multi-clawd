@@ -4,6 +4,7 @@
 //   - the crew tools, as a user-level MCP server named "crew"
 //   - a /multi-clawd skill: run it, or just say "use my team", and that chat
 //     becomes the lead for the rest of the conversation
+//   - the account badge in Claude Code's status line (unless you have your own)
 import fs from "node:fs";
 import path from "node:path";
 import { CLI } from "./crew.js";
@@ -52,6 +53,14 @@ export function serverEntry(lead) {
 }
 
 const skillFile = (setup) => path.join(setup.dir, "skills", SKILL_NAME, "SKILL.md");
+const settingsFile = (setup) => path.join(setup.dir, "settings.json");
+
+// The account badge: Claude Code's status line shows which account you're on
+// and its usage. Only set when you have no status line of your own.
+export function badgeEntry() {
+  return { type: "command", command: `"${process.execPath}" "${CLI}" badge`, padding: 0 };
+}
+const ours = (line) => typeof line?.command === "string" && line.command.includes("multi-clawd") && / badge$/.test(line.command);
 
 function readJson(file) {
   try {
@@ -71,6 +80,10 @@ export function problems(setup) {
   if (skill !== skillText()) out.push(skill === null ? "skill" : "skill (out of date)");
   const current = readJson(setup.json)?.mcpServers?.crew;
   if (JSON.stringify(current) !== JSON.stringify(serverEntry(setup.lead))) out.push(current ? "crew tools (out of date)" : "crew tools");
+  const settings = readJson(settingsFile(setup));
+  const line = settings?.statusLine;
+  if (!line) out.push("account badge");
+  else if (ours(line) && JSON.stringify(line) !== JSON.stringify(badgeEntry())) out.push("account badge (out of date)");
   return out;
 }
 
@@ -87,6 +100,14 @@ export function install(setup) {
   config.mcpServers = { ...(config.mcpServers || {}), crew: serverEntry(setup.lead) };
   fs.mkdirSync(path.dirname(setup.json), { recursive: true });
   fs.writeFileSync(setup.json, JSON.stringify(config, null, 2));
+  // the badge, unless you have a status line of your own
+  const file = settingsFile(setup);
+  let settings = {};
+  if (exists(file)) settings = readJson(file);
+  if (settings && (!settings.statusLine || ours(settings.statusLine))) {
+    settings.statusLine = badgeEntry();
+    fs.writeFileSync(file, JSON.stringify(settings, null, 2));
+  }
 }
 
 export function uninstall(setup) {
@@ -95,5 +116,10 @@ export function uninstall(setup) {
   if (config?.mcpServers?.crew) {
     delete config.mcpServers.crew;
     fs.writeFileSync(setup.json, JSON.stringify(config, null, 2));
+  }
+  const settings = readJson(settingsFile(setup));
+  if (ours(settings?.statusLine)) {
+    delete settings.statusLine;
+    fs.writeFileSync(settingsFile(setup), JSON.stringify(settings, null, 2));
   }
 }

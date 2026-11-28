@@ -64,7 +64,9 @@ test("add copies your setup but not your sign-in or history", async () => {
   const dir = paths.codeDir("work");
   assert.equal(profile.code, true);
   assert.equal(profile.desktop, true);
-  assert.equal(fs.readFileSync(path.join(dir, "settings.json"), "utf8"), '{"theme":"dark"}');
+  const copiedSettings = JSON.parse(fs.readFileSync(path.join(dir, "settings.json"), "utf8"));
+  assert.equal(copiedSettings.theme, "dark");
+  assert.match(copiedSettings.statusLine.command, / badge$/); // plus the account badge
   assert.ok(fs.existsSync(path.join(dir, "skills", "mine", "SKILL.md")));
   assert.ok(!fs.existsSync(path.join(dir, ".credentials.json")));
   assert.ok(!fs.existsSync(path.join(dir, "projects")));
@@ -263,30 +265,10 @@ function makeRepo() {
   run("commit", "-q", "-m", "start");
   return fs.realpathSync(dir);
 }
-const commitIn = (dir, file, text, message) => {
-  fs.writeFileSync(path.join(dir, file), text);
-  execFileSync("git", ["add", "."], { cwd: dir });
-  execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@x", "commit", "-q", "-m", message], { cwd: dir });
-};
 const sameDir = (a, b) => path.resolve(a).toLowerCase() === path.resolve(b).toLowerCase();
 
-test("each account gets its own worktree and branch, reused next time", async () => {
-  const team = await import("../src/team.js");
-  const repo = team.repoAt(makeRepo());
-  const first = team.ensureWorktree(repo, "alt");
-  assert.equal(first.created, true);
-  assert.equal(first.branch, "clawd/alt");
-  assert.equal(path.basename(first.dir), "game.alt");
-  assert.ok(fs.existsSync(path.join(first.dir, "a.txt")));
-  const again = team.ensureWorktree(repo, "alt");
-  assert.equal(again.created, false);
-  assert.ok(sameDir(again.dir, first.dir));
-  // from inside the worktree, it's still the same project
-  assert.ok(sameDir(team.repoAt(first.dir).main, repo.main));
-});
-
 test("a second account in the same folder is noticed; dead sessions are forgotten", async () => {
-  const team = await import("../src/team.js");
+  const team = await import("../src/repo.js");
   const repo = team.repoAt(makeRepo());
   const forget = team.recordSession(repo, "alt", repo.top);
   assert.deepEqual(team.othersHere(repo, repo.top, "work").map((s) => s.profile), ["alt"]);
@@ -297,52 +279,9 @@ test("a second account in the same folder is noticed; dead sessions are forgotte
   assert.deepEqual(team.sessions(repo), []);
 });
 
-test("status shows new commits and uncommitted files per account", async () => {
-  const team = await import("../src/team.js");
-  const repo = team.repoAt(makeRepo());
-  const tree = team.ensureWorktree(repo, "alt");
-  commitIn(tree.dir, "b.txt", "two\n", "add b");
-  fs.writeFileSync(path.join(tree.dir, "c.txt"), "draft\n");
-  const [row] = team.teamStatus(repo);
-  assert.equal(row.profile, "alt");
-  assert.equal(row.ahead, 1);
-  assert.equal(row.dirty, 1);
-  assert.equal(row.last, "add b");
-});
-
-test("merge brings an account's commits in, and refuses uncommitted work", async () => {
-  const team = await import("../src/team.js");
-  const repo = team.repoAt(makeRepo());
-  const tree = team.ensureWorktree(repo, "alt");
-  commitIn(tree.dir, "b.txt", "two\n", "add b");
-  fs.writeFileSync(path.join(tree.dir, "draft.txt"), "x\n");
-  execFileSync("git", ["add", "."], { cwd: tree.dir });
-  assert.throws(() => team.mergeFrom(repo, "alt"), /uncommitted changes/);
-  execFileSync("git", ["reset", "-q", "--hard"], { cwd: tree.dir });
-  const result = team.mergeFrom(repo, "alt", { remove: true });
-  assert.equal(result.merged, true);
-  assert.equal(result.commits, 1);
-  assert.ok(fs.existsSync(path.join(repo.top, "b.txt")));
-  assert.ok(!fs.existsSync(tree.dir));
-  assert.doesNotMatch(execFileSync("git", ["branch"], { cwd: repo.top, encoding: "utf8" }), /clawd\/alt/);
-});
-
-test("merge stops on conflicts and leaves your branch untouched", async () => {
-  const team = await import("../src/team.js");
-  const repo = team.repoAt(makeRepo());
-  const tree = team.ensureWorktree(repo, "alt");
-  commitIn(tree.dir, "a.txt", "theirs\n", "alt edits a");
-  commitIn(repo.top, "a.txt", "mine\n", "you edit a");
-  const result = team.mergeFrom(repo, "alt");
-  assert.equal(result.merged, false);
-  assert.deepEqual(result.conflicts, ["a.txt"]);
-  assert.equal(fs.readFileSync(path.join(repo.top, "a.txt"), "utf8").replace(/\r/g, ""), "mine\n");
-  assert.equal(execFileSync("git", ["status", "--porcelain"], { cwd: repo.top, encoding: "utf8" }), "");
-});
-
 test("multi-clawd run warns when another account is already working in the folder", async () => {
   const { profiles } = await load();
-  const team = await import("../src/team.js");
+  const team = await import("../src/repo.js");
   profiles.add("work");
   const dir = makeRepo();
   const forget = team.recordSession(team.repoAt(dir), "alt", dir); // this test process stands in for alt
@@ -354,26 +293,10 @@ test("multi-clawd run warns when another account is already working in the folde
       encoding: "utf8",
     });
     assert.match(out, /alt.*is already working in this folder/);
-    assert.match(out, /CONFIG=.*profiles.work.code/); // no terminal to ask in, so it carries on here
+    assert.match(out, /CONFIG=.*profiles.work.code/); // a warning, then it carries on
   } finally {
     forget();
   }
-});
-
-test("multi-clawd team --no-open makes a worktree for each account", async () => {
-  const { profiles } = await load();
-  profiles.add("work");
-  profiles.add("alt");
-  const dir = makeRepo();
-  const out = execFileSync(process.execPath, [path.join(here, "..", "bin", "multi-clawd.js"), "team", "--no-open"], {
-    cwd: dir,
-    encoding: "utf8",
-  });
-  assert.match(out, /game\.alt/);
-  assert.match(out, /game\.work/);
-  const list = execFileSync("git", ["worktree", "list"], { cwd: dir, encoding: "utf8" });
-  assert.match(list, /clawd\/alt/);
-  assert.match(list, /clawd\/work/);
 });
 
 // ---- one account leads, the others are agents ----
@@ -617,7 +540,7 @@ test("agents can't run crews of their own", async () => {
 test("the handoff note carries a lead's summary to the next lead", async () => {
   crewSetup();
   const crew = await import("../src/crew.js");
-  const team = await import("../src/team.js");
+  const team = await import("../src/repo.js");
   const repo = team.repoAt(makeRepo());
   assert.equal(crew.readHandoff(repo), null);
   crew.writeHandoff(repo, "## Goal\nShop UI.\n", "main");
@@ -627,4 +550,93 @@ test("the handoff note carries a lead's summary to the next lead", async () => {
   assert.equal(saved.note, "## Goal\nShop UI, then waves.");
   assert.match(saved.at, /^\d{4}-\d\d-\d\dT/);
   assert.match(fs.readFileSync(path.join(repo.common, "multi-clawd", "handoff.prev.md"), "utf8"), /by main/);
+});
+
+test("opening a profile brings it up to date with your setup, merging settings, only when something changed", async () => {
+  const { profiles, paths } = await load();
+  profiles.add("work");
+  const dir = paths.codeDir("work");
+  const settings = path.join(dir, "settings.json");
+  // the profile picks its own model and allows a tool for itself
+  fs.writeFileSync(settings, JSON.stringify({ theme: "dark", model: "opus", permissions: { allow: ["Bash(ls)"] } }));
+  assert.deepEqual(profiles.autoSync("work"), []); // your setup didn't change: nothing copied
+
+  fs.writeFileSync(path.join(main, "settings.json"), JSON.stringify({ theme: "light", permissions: { allow: ["Read"] } }));
+  fs.writeFileSync(path.join(main, "skills", "mine", "SKILL.md"), "# mine, v2");
+  assert.ok(profiles.autoSync("work").includes("skills"));
+  const merged = JSON.parse(fs.readFileSync(settings, "utf8"));
+  assert.equal(merged.theme, "light"); // yours wins where both say something
+  assert.equal(merged.model, "opus"); // the profile's own choice stays
+  assert.deepEqual(merged.permissions.allow.sort(), ["Bash(ls)", "Read"]);
+  assert.equal(fs.readFileSync(path.join(dir, "skills", "mine", "SKILL.md"), "utf8"), "# mine, v2");
+  assert.deepEqual(profiles.autoSync("work"), []);
+
+  // a profile's own crew server is never replaced by yours
+  const mainJson = process.env.MULTI_CLAWD_MAIN_CODE_JSON;
+  const j = JSON.parse(fs.readFileSync(mainJson, "utf8"));
+  j.mcpServers.crew = { command: "x", env: { MULTI_CLAWD_LEAD: "main" } };
+  j.mcpServers.extra = { command: "extra-mcp" };
+  fs.writeFileSync(mainJson, JSON.stringify(j));
+  profiles.autoSync("work");
+  const servers = JSON.parse(fs.readFileSync(path.join(dir, ".claude.json"), "utf8")).mcpServers;
+  assert.equal(servers.crew.env.MULTI_CLAWD_LEAD, "work");
+  assert.deepEqual(servers.extra, { command: "extra-mcp" });
+
+  // --fresh profiles are left alone
+  profiles.add("clean", { copySetup: false });
+  assert.deepEqual(profiles.autoSync("clean"), []);
+});
+
+test("usage counts this window's replies once each, and notices a usage limit", async () => {
+  const { usage, describe } = await import("../src/usage.js");
+  const dir = tmp("multi-clawd-usage-");
+  const project = path.join(dir, "projects", "C--game");
+  fs.mkdirSync(project, { recursive: true });
+  const at = (h) => new Date(Date.parse("2026-01-01T10:00:00Z") + h * 3600_000).toISOString();
+  const reply = (h, id, tokens) => ({ type: "assistant", timestamp: at(h), requestId: `r${id}`, message: { id: `m${id}`, usage: { input_tokens: tokens, output_tokens: 0 } } });
+  const lines = [
+    reply(-7, 0, 999), // an earlier window
+    reply(0.2, 1, 100),
+    reply(0.25, 1, 100), // the same reply, logged again while streaming
+    reply(1, 2, 50),
+    { type: "user", timestamp: at(1.1), message: { content: "hi" } },
+  ];
+  fs.writeFileSync(path.join(project, "a.jsonl"), lines.map((l) => JSON.stringify(l)).join("\n") + "\n");
+  const now = Date.parse(at(2));
+  const u = usage(dir, now);
+  assert.equal(u.messages, 2);
+  assert.equal(u.tokens, 150);
+  assert.equal(u.resetsAt, Date.parse("2026-01-01T15:00:00Z")); // from the hour the window opened
+  assert.equal(u.limited, false);
+  assert.match(describe(u), /^2 replies · 150 tokens · resets /);
+
+  fs.appendFileSync(path.join(project, "a.jsonl"), JSON.stringify({ type: "assistant", isApiErrorMessage: true, timestamp: at(1.5), message: { content: [{ type: "text", text: "You've hit your 5-hour limit · resets 3pm (UTC)" }] } }) + "\n");
+  assert.equal(describe(usage(dir, now)), "at its limit · resets 3pm");
+  assert.equal(usage(dir, Date.parse(at(6))), null); // the window closed, nothing new since
+});
+
+test("the account badge is set up unless you have your own status line, and says which account this is", async () => {
+  const { profiles, paths, doctor } = await load();
+  const chat = await import("../src/chat.js");
+  profiles.add("work");
+  doctor({ fix: true });
+  const mainSettings = JSON.parse(fs.readFileSync(path.join(main, "settings.json"), "utf8"));
+  assert.match(mainSettings.statusLine.command, /multi-clawd\.js" badge$/);
+  assert.equal(mainSettings.theme, "dark"); // the rest is untouched
+
+  // your own status line is left alone, and isn't reported as a problem
+  const workSettings = path.join(paths.codeDir("work"), "settings.json");
+  fs.writeFileSync(workSettings, JSON.stringify({ statusLine: { type: "command", command: "my-line" } }));
+  chat.install(chat.setups().find((s) => s.lead === "work"));
+  assert.equal(JSON.parse(fs.readFileSync(workSettings, "utf8")).statusLine.command, "my-line");
+  assert.ok(!doctor().problems.some((p) => /badge/.test(p.message)));
+
+  const out = execFileSync(process.execPath, [path.join(here, "..", "bin", "multi-clawd.js"), "badge"], {
+    env: { ...process.env, CLAUDE_CONFIG_DIR: paths.codeDir("work"), NO_COLOR: "1" },
+    encoding: "utf8",
+  });
+  assert.match(out, /work/);
+  assert.match(out, /not used in the last 5h/);
+  for (const setup of chat.setups()) chat.uninstall(setup);
+  assert.equal(JSON.parse(fs.readFileSync(path.join(main, "settings.json"), "utf8")).statusLine, undefined);
 });

@@ -30,7 +30,7 @@ export function shimFiles(name, profile, desktop) {
   const bin = binDir();
   if (profile.code) {
     // through `multi-clawd run`, so a second account opening a folder another
-    // account is already working in gets warned (see team.js)
+    // account is already working in gets warned (see repo.js)
     if (isWindows) {
       files[path.join(bin, `claude-${name}.cmd`)] =
         `@echo off\r\nrem multi-clawd profile: ${name}\r\n"${cmdSafe(process.execPath)}" "${cmdSafe(CLI)}" run ${name} %*\r\n`;

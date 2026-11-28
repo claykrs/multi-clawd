@@ -14,7 +14,7 @@ import { fileURLToPath } from "node:url";
 import { codeDir } from "./paths.js";
 import { codeAccount } from "./profiles.js";
 import * as registry from "./registry.js";
-import { git, repoAt, tryGit } from "./team.js";
+import { git, repoAt, tryGit } from "./repo.js";
 
 export const CLI = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "bin", "multi-clawd.js");
 

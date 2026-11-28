@@ -2,7 +2,7 @@
 import readline from "node:readline";
 
 const useColor = () =>
-  !process.env.NO_COLOR && (Boolean(process.env.FORCE_COLOR) || Boolean(process.stdout.isTTY));
+  !process.env.NO_COLOR && (Boolean(process.env.FORCE_COLOR) || Boolean(process.stdout.isTTY) || process.argv[2] === "badge"); // status lines show colors
 const wrap = (open, close) => (text) => (useColor() ? `\x1b[${open}m${text}\x1b[${close}m` : String(text));
 
 export const c = {

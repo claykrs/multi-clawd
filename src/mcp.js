@@ -2,7 +2,7 @@
 // Claude Code starts it for the lead: `multi-clawd mcp`.
 import readline from "node:readline";
 import * as crew from "./crew.js";
-import { openTerminal } from "./team.js";
+import { openTerminal } from "./repo.js";
 
 const lead = () => process.env.MULTI_CLAWD_LEAD || "main";
 const repo = () => {
