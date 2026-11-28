@@ -14,6 +14,7 @@ import { fileURLToPath } from "node:url";
 import { codeDir, mainCode } from "./paths.js";
 import { codeAccount } from "./profiles.js";
 import * as registry from "./registry.js";
+import { readShared, writeAtomic } from "./files.js";
 import { git, repoAt, tryGit } from "./repo.js";
 
 export const CLI = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "bin", "multi-clawd.js");
@@ -23,14 +24,12 @@ const taskDir = (repo, id) => path.join(crewDir(repo), id);
 const taskFile = (dir) => path.join(dir, "task.json");
 
 export function readTask(dir) {
-  return JSON.parse(fs.readFileSync(taskFile(dir), "utf8"));
+  return JSON.parse(readShared(taskFile(dir)));
 }
 
 export function writeTask(task) {
-  const tmp = `${taskFile(task.dir)}.${process.pid}.tmp`;
   task.updatedAt = new Date().toISOString();
-  fs.writeFileSync(tmp, JSON.stringify(task, null, 2));
-  fs.renameSync(tmp, taskFile(task.dir));
+  writeAtomic(taskFile(task.dir), JSON.stringify(task, null, 2));
 }
 
 export function listTasks(repo) {
@@ -93,7 +92,7 @@ const handoffFile = (repo) => path.join(repo.common, "multi-clawd", "handoff.md"
 
 export function readHandoff(repo) {
   try {
-    const text = fs.readFileSync(handoffFile(repo), "utf8");
+    const text = readShared(handoffFile(repo));
     const [, by, at, body] = text.match(/^<!-- by (.*?) at (.*?) -->\n([\s\S]*)$/) || [null, null, null, text];
     return { by, at, note: body.trim() };
   } catch {
@@ -105,9 +104,7 @@ export function writeHandoff(repo, note, by) {
   const file = handoffFile(repo);
   fs.mkdirSync(path.dirname(file), { recursive: true });
   if (fs.existsSync(file)) fs.copyFileSync(file, file.replace(/\.md$/, ".prev.md"));
-  const tmp = `${file}.${process.pid}.tmp`;
-  fs.writeFileSync(tmp, `<!-- by ${by} at ${new Date().toISOString()} -->\n${note.trim()}\n`);
-  fs.renameSync(tmp, file);
+  writeAtomic(file, `<!-- by ${by} at ${new Date().toISOString()} -->\n${note.trim()}\n`);
 }
 
 function alive(pid) {

@@ -1,24 +1,28 @@
 // profiles.json: the list of profiles and what each one has.
 import fs from "node:fs";
 import path from "node:path";
+import { readShared, writeAtomic } from "./files.js";
 import { appHome } from "./paths.js";
 
 const file = () => path.join(appHome(), "profiles.json");
 
+// No file yet means no profiles. Any other trouble reading it is an error:
+// treating it as empty, then saving, would forget every profile.
 export function load() {
+  let text;
   try {
-    const data = JSON.parse(fs.readFileSync(file(), "utf8"));
-    return { profiles: data.profiles || {} };
-  } catch {
-    return { profiles: {} };
+    text = readShared(file());
+  } catch (error) {
+    if (error.code === "ENOENT") return { profiles: {} };
+    throw error;
   }
+  const data = JSON.parse(text);
+  return { profiles: data.profiles || {} };
 }
 
 export function save(registry) {
   fs.mkdirSync(appHome(), { recursive: true });
-  const tmp = `${file()}.tmp`;
-  fs.writeFileSync(tmp, JSON.stringify(registry, null, 2) + "\n");
-  fs.renameSync(tmp, file());
+  writeAtomic(file(), JSON.stringify(registry, null, 2) + "\n");
 }
 
 export const RESERVED = new Set(["main", "default", "claude", "alts", "desktop", "code"]);

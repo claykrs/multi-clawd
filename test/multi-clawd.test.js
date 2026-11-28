@@ -772,7 +772,8 @@ test("an agent that hits a limit continues the same conversation on the next acc
 test("the Claude Code plugin's skill and version match the program's", async () => {
   const chat = await import("../src/chat.js");
   const root = path.join(here, "..");
-  const skill = fs.readFileSync(path.join(root, "plugin", "skills", "multi-clawd", "SKILL.md"), "utf8");
+  // git on Windows may check it out with CRLF line endings
+  const skill = fs.readFileSync(path.join(root, "plugin", "skills", "multi-clawd", "SKILL.md"), "utf8").replace(/\r\n/g, "\n");
   assert.equal(skill, chat.skillText({ prefix: chat.PLUGIN_PREFIX, plugin: true }), "run: node scripts/build-plugin.mjs");
   const plugin = JSON.parse(fs.readFileSync(path.join(root, ".claude-plugin", "plugin.json"), "utf8"));
   assert.equal(plugin.version, JSON.parse(fs.readFileSync(path.join(root, "package.json"), "utf8")).version);
