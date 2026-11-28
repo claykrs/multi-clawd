@@ -5,7 +5,7 @@ Run several Claude accounts side by side: personal, work, a second Pro plan. Eac
 Built for **Windows** first, where there was no tool for this. It also works on macOS and Linux.
 
 ```powershell
-npm install -g claude-alts
+npm install -g github:claykrs/claude-alts
 claude-alts add work
 ```
 
