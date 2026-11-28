@@ -43,7 +43,7 @@ export function doctor({ fix = false } = {}) {
       }
       const account = codeAccount(codeDir(name));
       if (!account.signedIn) {
-        report(name, `Claude Code isn't signed in yet. Run claude-${name}, then /login`);
+        report(name, `Claude Code isn't signed in yet. Run: multi-clawd login ${name}`);
       } else if (account.email) {
         const key = account.email.toLowerCase();
         if (seen.has(key)) {

@@ -50,6 +50,7 @@ const signIn = (name, email) => {
   fs.writeFileSync(file, JSON.stringify({ ...json, oauthAccount: { emailAddress: email } }));
 };
 
+cli("--version"); // the first run sets up /multi-clawd; keep that out of the pictures
 const addOutput = cli("add", "work").replace(/\r/g, "");
 cli("add", "alt");
 signIn("work", "you@company.com");
@@ -77,7 +78,7 @@ try {
   doctorOutput = error.stdout; // doctor exits 1 when it finds something
 }
 
-// two accounts on one project: work has committed, alt is mid-change
+// a crew at work on one project: stand-in Claudes from the tests do the work
 const project = path.join(sandbox, "projects", "my-game");
 fs.mkdirSync(project, { recursive: true });
 const g = (cwd, ...args) => execFileSync("git", args, { cwd, stdio: "pipe" });
@@ -87,26 +88,24 @@ g(project, "config", "user.email", "you@personal.dev");
 fs.writeFileSync(path.join(project, "README.md"), "# my game\n");
 g(project, "add", ".");
 g(project, "commit", "-q", "-m", "start");
-const teamCli = (...args) =>
-  execFileSync(process.execPath, [path.join(root, "bin", "multi-clawd.js"), ...args], { env, cwd: project, encoding: "utf8" });
-teamCli("team", "--no-open");
-const commit = (dir, file, message) => {
-  fs.writeFileSync(path.join(dir, file), "x\n");
-  g(dir, "add", ".");
-  g(dir, "-c", "user.name=t", "-c", "user.email=t@x", "commit", "-q", "-m", message);
-};
-const workTree = path.join(sandbox, "projects", "my-game.work");
-const altTree = path.join(sandbox, "projects", "my-game.alt");
-commit(workTree, "shop.lua", "Add the shop UI and purchase flow");
-commit(workTree, "shop_test.lua", "Test purchases with not enough coins");
-commit(altTree, "enemies.lua", "Spawn enemies in waves");
-fs.writeFileSync(path.join(altTree, "boss.lua"), "-- wip\n");
-fs.writeFileSync(path.join(altTree, "waves.lua"), "-- wip\n");
-// this script stands in for alt's running Claude Code
-const team = await import("../src/team.js");
-const forgetAlt = team.recordSession(team.repoAt(altTree), "alt", altTree);
-const statusOutput = teamCli("status");
-forgetAlt();
+signIn("alt", "you@other.dev");
+process.env.MULTI_CLAWD_CLAUDE = env.MULTI_CLAWD_CLAUDE = `"${process.execPath}" "${path.join(root, "test", "fakes", "claude.js")}"`;
+process.env.MULTI_CLAWD_ASSUME_SIGNED_IN = env.MULTI_CLAWD_ASSUME_SIGNED_IN = "1";
+process.env.MULTI_CLAWD_MAIN_CODE_DIR = env.MULTI_CLAWD_MAIN_CODE_DIR;
+const crew = await import("../src/crew.js");
+const repo = crew.repoAt(project);
+const shop = crew.launch(crew.createTask(repo, { prompt: "Build the shop UI", title: "Shop UI and purchase flow", account: "work", lead: "main" }));
+const tests = crew.launch(crew.createTask(repo, { prompt: "Test the shop", title: "Tests for the shop", account: "alt", lead: "main", agentType: "tester", model: "sonnet" }));
+await crew.wait(repo, [shop.id, tests.id], { timeoutMs: 60000, pollMs: 200 });
+crew.merge(repo, shop.id);
+process.env.FAKE_DELAY_MS = "60000";
+const waves = crew.launch(crew.createTask(repo, { prompt: "Enemy waves", title: "Enemy waves with a boss", account: "work", lead: "main", model: "opus" }));
+await new Promise((r) => setTimeout(r, 1500));
+crew.writeHandoff(repo, "Shop and enemy waves: shop merged, tests in review, waves next.\n\n- decided: coins, not gems", "main");
+const crewOutput = execFileSync(process.execPath, [path.join(root, "bin", "multi-clawd.js"), "crew"], { env, cwd: project, encoding: "utf8" });
+crew.stop(repo, waves.id);
+await new Promise((r) => setTimeout(r, 1000));
+for (const t of crew.listTasks(repo)) fs.rmSync(t.worktree, { recursive: true, force: true });
 
 fs.rmSync(sandbox, { recursive: true, force: true });
 
@@ -191,4 +190,4 @@ terminal("picker.svg", "multi-clawd", "multi-clawd", pickerOutput);
 terminal("add.svg", "multi-clawd add", "multi-clawd add work", addOutput);
 terminal("list.svg", "multi-clawd list", "multi-clawd list", listOutput);
 terminal("doctor.svg", "multi-clawd doctor", "multi-clawd doctor", doctorOutput);
-terminal("status.svg", "multi-clawd status", "multi-clawd status", statusOutput);
+terminal("crew.svg", "multi-clawd crew", "multi-clawd crew", crewOutput);

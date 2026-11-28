@@ -6,6 +6,15 @@ import fs from "node:fs";
 import path from "node:path";
 
 const args = process.argv.slice(2);
+if (args[0] === "auth" && args[1] === "login") {
+  const file = path.join(process.env.CLAUDE_CONFIG_DIR, ".claude.json");
+  let json = {};
+  try {
+    json = JSON.parse(fs.readFileSync(file, "utf8"));
+  } catch {}
+  fs.writeFileSync(file, JSON.stringify({ ...json, oauthAccount: { emailAddress: process.env.FAKE_LOGIN_EMAIL } }));
+  process.exit(0);
+}
 const resume = args.includes("--resume") ? args[args.indexOf("--resume") + 1] : null;
 const flag = (name) => (args.includes(name) ? ` ${name} ${args[args.indexOf(name) + 1]}` : "");
 const dir = process.env.CLAUDE_CONFIG_DIR;
@@ -16,6 +25,14 @@ let prompt = "";
 process.stdin.on("data", (chunk) => (prompt += chunk));
 process.stdin.on("end", async () => {
   const session = resume || `session-${account}-${Date.now()}`;
+  const dirOf = process.env.CLAUDE_CONFIG_DIR || process.env.MULTI_CLAWD_MAIN_CODE_DIR;
+  const chats = path.join(dirOf, "projects", path.resolve(process.cwd()).replace(/[^A-Za-z0-9]/g, "-"));
+  if (resume && !fs.existsSync(path.join(chats, `${resume}.jsonl`))) {
+    say({ type: "result", is_error: true, result: `No conversation found with session ID: ${resume}`, session_id: resume });
+    process.exit(1);
+  }
+  fs.mkdirSync(chats, { recursive: true });
+  fs.appendFileSync(path.join(chats, `${session}.jsonl`), "{}\n");
   say({ type: "system", subtype: "init", session_id: session });
   if ((process.env.FAKE_LIMITED || "").split(",").includes(account)) {
     say({ type: "result", is_error: true, result: "Claude AI usage limit reached|1764200000", session_id: session });
@@ -26,5 +43,6 @@ process.stdin.on("end", async () => {
   say({ type: "assistant", message: { content: [{ type: "tool_use", name: "Write", input: { file_path: name } }] } });
   fs.writeFileSync(name, `${prompt.split("\n")[0]}\n`);
   say({ type: "assistant", message: { content: [{ type: "text", text: `Wrote ${name}.` }] } });
-  say({ type: "result", is_error: false, result: `Done as ${account}${resume ? " (follow-up)" : ""}.${flag("--agent")}${flag("--model")}`, session_id: session });
+  const notes = prompt.includes("The lead's notes on the project") ? " Read the lead's notes." : "";
+  say({ type: "result", is_error: false, result: `Done as ${account}${resume ? " (follow-up)" : ""}.${flag("--agent")}${flag("--model")}${notes}`, session_id: session });
 });

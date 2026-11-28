@@ -704,3 +704,66 @@ test("clean removes finished agents' worktrees, branches and records, and keeps 
   assert.ok(!fs.existsSync(left.worktree));
   assert.equal(crew.listTasks(repo).length, 0);
 });
+
+test("login signs a profile in, and catches signing in as an account that's already used", async () => {
+  crewSetup();
+  const { profiles } = await load();
+  profiles.add("work");
+  const cli = (email) =>
+    execFileSync(process.execPath, [path.join(here, "..", "bin", "multi-clawd.js"), "login", "work"], {
+      env: { ...process.env, FAKE_LOGIN_EMAIL: email, NO_COLOR: "1" },
+      encoding: "utf8",
+      stdio: ["ignore", "pipe", "pipe"],
+    });
+  // signed in to the browser as the main account: caught
+  try {
+    cli("me@main.dev");
+    assert.fail("should exit 1");
+  } catch (error) {
+    assert.match(error.stdout, /the same account as main/);
+  }
+  assert.match(cli("work@x.dev"), /work is signed in as work@x\.dev/);
+});
+
+test("agents get the lead's notes, and the ignored files .worktreeinclude lists", async () => {
+  crewSetup();
+  const crew = await import("../src/crew.js");
+  const dir = makeRepo();
+  fs.writeFileSync(path.join(dir, ".gitignore"), ".env\nlogs/\nsecret.key\n");
+  fs.writeFileSync(path.join(dir, ".worktreeinclude"), "# what agents need\n.env\nconfig/*.local.json\n");
+  execFileSync("git", ["add", "."], { cwd: dir });
+  execFileSync("git", ["commit", "-q", "-m", "ignore"], { cwd: dir });
+  fs.writeFileSync(path.join(dir, ".env"), "TOKEN=x\n");
+  fs.writeFileSync(path.join(dir, "secret.key"), "no\n");
+  fs.mkdirSync(path.join(dir, "config"));
+  fs.writeFileSync(path.join(dir, "config", "app.local.json"), "{}");
+  fs.appendFileSync(path.join(dir, ".gitignore"), "config/*.local.json\n");
+  const repo = crew.repoAt(dir);
+  crew.writeHandoff(repo, "Goal: coins, not gems.", "main");
+  const task = crew.launch(crew.createTask(repo, { prompt: "write the file", account: "main" }));
+  assert.ok(fs.existsSync(path.join(task.worktree, ".env")));
+  assert.ok(fs.existsSync(path.join(task.worktree, "config", "app.local.json")));
+  assert.ok(!fs.existsSync(path.join(task.worktree, "secret.key"))); // not listed
+  const { tasks } = await crew.wait(repo, [task.id], { timeoutMs: 30000, pollMs: 200 });
+  // the task comes first in the prompt, the lead's notes after it
+  assert.match(fs.readFileSync(path.join(task.worktree, "main.txt"), "utf8"), /write the file/);
+  assert.match(tasks[0].result, /Read the lead's notes/);
+});
+
+test("an agent that hits a limit continues the same conversation on the next account", async () => {
+  crewSetup();
+  process.env.FAKE_LIMITED = "alt";
+  try {
+    const { profiles } = await load();
+    const crew = await import("../src/crew.js");
+    profiles.add("alt");
+    const repo = crew.repoAt(makeRepo());
+    const task = crew.launch(crew.createTask(repo, { prompt: "limited work", account: "alt" }));
+    const { tasks } = await crew.wait(repo, [task.id], { timeoutMs: 30000, pollMs: 200 });
+    assert.equal(tasks[0].status, "done", tasks[0].error);
+    assert.equal(tasks[0].account, "main");
+    assert.match(tasks[0].result, /follow-up/); // resumed, not started over
+  } finally {
+    delete process.env.FAKE_LIMITED;
+  }
+});

@@ -9,7 +9,8 @@ import { spawn } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { codeDir } from "./paths.js";
-import { commitLeftovers, logFile, pickAccount, readTask, writeTask } from "./crew.js";
+import { moveChat } from "./chats.js";
+import { commitLeftovers, logFile, pickAccount, readHandoff, readTask, writeTask } from "./crew.js";
 import { repoAt } from "./repo.js";
 
 export const AGENT_RULES = `
@@ -20,6 +21,7 @@ You are an agent working under a lead agent, in your own git worktree on your ow
 - Before you finish, run the project's tests (or the checks your task names) and fix what fails. If there are no tests, check your work another way.
 - Don't ask questions; nobody will answer. Make a reasonable call and say what you assumed.
 - You can use your own subagents for parts of the task, like any Claude Code session.
+- Other agents work at the same time. If you start a dev server or anything else that listens on a port, use a free port, and stop it before you finish.
 - End with a short report: what you changed, exactly which tests or checks you ran and whether they passed, and anything left undone.`;
 
 const LIMIT = /(usage|rate|weekly|5-hour|session) limit|limit (reached|exceeded)|out of (usage|extra usage|credits)|resets? (at|in) /i;
@@ -126,7 +128,10 @@ export async function runAgent(dir) {
     message = fs.readFileSync(nextFile, "utf8");
     fs.rmSync(nextFile, { force: true });
   }
-  let prompt = message ? message + AGENT_RULES : task.prompt + AGENT_RULES;
+  // the lead's handoff note gives every agent the project's goal and decisions
+  const note = readHandoff(repo)?.note;
+  const context = note ? `\n\n---\nThe lead's notes on the project, for context (your task above comes first):\n${note}` : "";
+  let prompt = message ? message + AGENT_RULES : task.prompt + AGENT_RULES + context;
   let resume = message ? task.sessionId : null;
   task.agentPid = process.pid;
   task.status = "running";
@@ -159,12 +164,20 @@ export async function runAgent(dir) {
       task.notes.push(`${task.account} hit its usage limit; continued on ${next}`);
       task.account = next;
       writeTask(task);
-      // sessions belong to an account's own config, so the next one starts
-      // fresh and picks up from the commits already in the worktree
-      prompt =
-        `${task.prompt}${AGENT_RULES}\n\nAnother agent started this task in this worktree and ran out of usage. ` +
-        `Look at the existing commits and files, then finish the task.`;
-      resume = null;
+      // carry the conversation over to the next account, the way `move` does,
+      // so it continues where it stopped; if that fails, start fresh from the
+      // commits already in the worktree
+      const from = task.limits.at(-1).account;
+      try {
+        moveChat({ from, to: next, dir: task.worktree, id: task.sessionId });
+        prompt = "Your previous account ran out of usage, and this conversation moved to another account. Carry on with the task where you left off.";
+        resume = task.sessionId;
+      } catch {
+        prompt =
+          `${task.prompt}${AGENT_RULES}${context}\n\nAnother agent started this task in this worktree and ran out of usage. ` +
+          `Look at the existing commits and files, then finish the task.`;
+        resume = null;
+      }
       continue;
     }
     commitLeftovers(task.worktree, `crew: ${task.title}`);

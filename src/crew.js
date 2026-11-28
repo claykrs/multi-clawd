@@ -164,6 +164,46 @@ export function limitedAccounts(repo) {
 
 const SAFE = /^[\w.:@/-]+$/;
 
+// Files git ignores but agents need (.env, local config) don't come with a new
+// worktree. Like Claude Code's own worktrees, copy the ignored files that the
+// project's .worktreeinclude lists (gitignore-style patterns).
+export function copyIncluded(repo, tree) {
+  let patterns;
+  try {
+    patterns = fs.readFileSync(path.join(repo.top, ".worktreeinclude"), "utf8").split(/\r?\n/).map((l) => l.trim()).filter((l) => l && !l.startsWith("#"));
+  } catch {
+    return [];
+  }
+  const toRegex = (p) => {
+    const anchored = p.startsWith("/");
+    const body = p.replace(/^\//, "").replace(/\/$/, "/**");
+    const re = body
+      .split("")
+      .map((ch, i, all) => {
+        if (ch === "*" && all[i + 1] === "*") return "\u0000";
+        if (ch === "*" && all[i - 1] === "*") return "";
+        if (ch === "*") return "[^/]*";
+        if (ch === "?") return "[^/]";
+        return ch.replace(/[.+^${}()|[\]\\]/g, "\\$&");
+      })
+      .join("")
+      .replace(/\u0000\//g, "(?:.*/)?")
+      .replace(/\u0000/g, ".*");
+    return new RegExp(`${anchored || body.includes("/") ? "^" : "(^|/)"}${re}$`);
+  };
+  const tests = patterns.map(toRegex);
+  const ignored = (tryGit(repo.top, "ls-files", "--others", "--ignored", "--exclude-standard") || "").split(/\r?\n/).filter(Boolean);
+  const copied = [];
+  for (const file of ignored) {
+    if (!tests.some((t) => t.test(file))) continue;
+    const to = path.join(tree, file);
+    fs.mkdirSync(path.dirname(to), { recursive: true });
+    fs.copyFileSync(path.join(repo.top, file), to);
+    copied.push(file);
+  }
+  return copied;
+}
+
 export function createTask(repo, { prompt, title, account, lead, base, isSignedIn, agentType, model }) {
   if (!prompt?.trim()) throw new Error("The task needs a prompt.");
   if (agentType && !SAFE.test(agentType)) throw new Error(`"${agentType}" isn't an agent type name.`);
@@ -174,6 +214,7 @@ export function createTask(repo, { prompt, title, account, lead, base, isSignedI
   const from = base || git(repo.top, "rev-parse", "--abbrev-ref", "HEAD");
   const tree = path.join(path.dirname(repo.main), `${repo.name}.crew-${id}`);
   git(repo.main, "worktree", "add", "-b", branch, tree, from);
+  copyIncluded(repo, tree);
   const dir = taskDir(repo, id);
   fs.mkdirSync(dir, { recursive: true });
   const task = {

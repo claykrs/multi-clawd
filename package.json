@@ -1,7 +1,7 @@
 {
   "name": "multi-clawd",
-  "version": "0.6.0",
-  "description": "One Claude Code session leads, the rest work as its crew in parallel, on one account or several. Plus separate Claude Desktop and Claude Code accounts side by side. Windows first, also macOS and Linux.",
+  "version": "0.7.0",
+  "description": "Type /multi-clawd in any Claude Code chat and it leads a crew of agents working in parallel, on your other Claude accounts. Plus separate Claude Desktop and Claude Code accounts side by side.",
   "type": "module",
   "bin": {
     "multi-clawd": "bin/multi-clawd.js"

@@ -1,32 +1,69 @@
 <p align="center">
-  <img src="docs/banner.svg" alt="multi-clawd: one Claude leads, the rest work as its crew" width="100%">
+  <img src="docs/banner.svg" alt="multi-clawd: your Claude Code chat leads a crew of agents, in parallel on your other Claude accounts" width="100%">
 </p>
 
 <p align="center">
   <a href="https://github.com/claykrs/multi-clawd/actions/workflows/ci.yml"><img src="https://github.com/claykrs/multi-clawd/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
   <img src="https://img.shields.io/badge/Windows-first-0078D4?logo=windows&logoColor=white" alt="Windows first">
   <img src="https://img.shields.io/badge/macOS%20%C2%B7%20Linux-supported-555" alt="macOS and Linux supported">
-  <img src="https://img.shields.io/badge/node-%E2%89%A520-339933?logo=node.js&logoColor=white" alt="Node 20 or newer">
   <img src="https://img.shields.io/badge/dependencies-0-brightgreen" alt="No dependencies">
   <img src="https://img.shields.io/badge/license-MIT-blue" alt="MIT license">
 </p>
 
 <p align="center">
-  One Claude Code session <b>leads</b>: it splits the work, hands pieces to <b>agents</b> running in parallel,<br>
-  reviews what they did and merges it. Works with one account, and with several.
+  Type <b>/multi-clawd</b> in any Claude Code chat and it becomes a <b>lead</b>: it hands work to <b>agents</b><br>
+  that run in parallel, reviews what they did and merges it. Add a second Claude account, and the agents<br>
+  run on that account's usage, so the work gets done faster without draining yours.
 </p>
 
 ---
 
-## Quick start
+## Install
+
+**Windows** (PowerShell):
 
 ```powershell
-npm install -g github:claykrs/multi-clawd
-cd your-project
-multi-clawd lead
+irm https://raw.githubusercontent.com/claykrs/multi-clawd/main/install.ps1 | iex
 ```
 
-That opens Claude Code as usual, with a crew to hand work to. Agents run on your account by default. Have more than one Claude account? Add them, and the lead spreads work across them, each on its own usage limit:
+**macOS / Linux:**
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/claykrs/multi-clawd/main/install.sh | sh
+```
+
+Already have Node.js 20 or newer? `npm install -g github:claykrs/multi-clawd` does the same. The Windows installer offers to install Node.js for you if it's missing.
+
+## Use it
+
+In any Claude Code chat inside a git repo (the terminal or the desktop app's Code tab), run:
+
+```
+/multi-clawd add a shop to the game, with tests
+```
+
+or just say **"use my team"**. That chat is the lead for the rest of the conversation. It plans the work, starts agents for the parts that can run at the same time, waits for their reports, reviews their diffs, and merges what passes. The first time, Claude asks whether it may use the crew tools; choose to always allow them.
+
+<p align="center"><img src="docs/crew.svg" alt="multi-clawd crew: one task merged, one waiting for review, one running, and the lead's handoff note"></p>
+
+Each agent is a full Claude Code session, the same as the agents Claude Code starts on its own:
+
+- **Delegated like the Agent tool.** The lead gives each agent a short description, a prompt, and optionally an **agent type** (your own, from `~/.claude/agents` or the project's `.claude/agents`, like a reviewer or tester) and a **model** (a fast one for simple work, the strongest for hard work).
+- **On another account first.** Agents run on your other Claude accounts, so the lead's usage lasts. With just one account, they share it.
+- **Tested before it lands.** Agents run the project's tests and say what passed; the lead doesn't merge work whose tests didn't pass, and sends it back to fix instead.
+- **Never in each other's way.** Every agent works in its own git worktree and branch (`crew/<id>`), started from the lead's branch. Agents can use their own subagents, but they can't start crews of their own.
+- **Usage limits hand off.** When an agent's account runs out, its work so far is committed and the task carries on on the next account with usage left.
+- **Nothing gets lost.** Agents keep running if you close the chat. The lead keeps a short **handoff note** (the goal, decisions, what's next), so a new chat, or another account after a limit, picks up where the last lead stopped.
+
+`multi-clawd crew` lists every task, `multi-clawd watch <id>` follows one live, and `multi-clawd clean` removes finished agents' worktrees and branches.
+
+For work you don't want to babysit, skip the chat:
+
+```powershell
+multi-clawd goal "add a shop with tests"
+```
+
+## Add a second account
 
 ```powershell
 multi-clawd add work
@@ -34,103 +71,21 @@ multi-clawd add work
 
 <p align="center"><img src="docs/add.svg" alt="multi-clawd add work"></p>
 
-Sign in once in each app, and that's it. Your normal Claude is left exactly as it is.
+Sign in once (`claude-work`, then `/login`), and the crew starts using it. Each account is a **profile**: its own sign-in, chats and settings for Claude Code and Claude Desktop, fully separate from your normal Claude, which is left exactly as it is.
 
-### Or from any chat: `/multi-clawd`
+- **Your setup comes along.** A profile starts with your settings, `CLAUDE.md`, skills, commands, agents, hooks, plugins and MCP servers, and picks up your changes each time it opens. Never your sign-in or chats. `--fresh` starts empty.
+- **Open any account anywhere.** `claude-work` for Claude Code, `claude-work-desktop` for Claude Desktop, and on Windows a **Claude WORK** Start-menu entry with a coloured badge. Run `multi-clawd` on its own for a picker:
 
-Installing sets up a `/multi-clawd` command in Claude Code, in your normal setup and in every profile. In any chat inside a git repo, run it, or just say **"use my team"**, and that chat becomes the lead for the rest of the conversation:
+  <p align="center"><img src="docs/picker.svg" alt="The multi-clawd account picker"></p>
 
-```
-> /multi-clawd split the settings page into tabs, one agent per tab
-```
-
-The first time, Claude asks whether it may use the crew tools. Choose to always allow them, and it won't ask again. `multi-clawd doctor --fix` puts the command back if it's ever missing or out of date, and `multi-clawd uninstall` removes it.
-
-## One Claude leads, the rest are its crew
-
-Start a lead in your project, and it can hand pieces of the work to agents. They work in parallel, each on its own copy of the project, while the lead reviews and merges their work. With one account, the agents share its usage. With several, each agent can run on its own account and its own limit.
-
-```powershell
-cd my-game
-multi-clawd lead                       # chat with the lead, like normal Claude Code
-multi-clawd lead --as work             # let another account lead
-multi-clawd lead --goal "add a shop with tests"   # no chat: it works until the goal is done
-```
-
-The lead gets a set of crew tools and instructions for using them well:
-
-| Lead's tool | |
-|---|---|
-| `delegate` | Hand a task to an agent: the least busy account, or one you name. With `visible`, the agent opens in its own terminal tab so you can watch it. |
-| `wait` | Wait for one or all tasks, then read their reports |
-| `review` | The agent's report, commits and full diff |
-| `reply` | Send fixes back. The agent continues in the same conversation and worktree. |
-| `merge` / `discard` | Land the work (it stops on conflicts and changes nothing), or throw it away |
-| `show` / `log` / `stop` / `tasks` / `accounts` | Watch, peek, stop, list |
-| `handoff` | The lead's running summary: the goal, decisions and what's next. A new lead reads it first, so a fresh chat, or another account after a usage limit, carries on where the last one stopped. |
-
-- **Agents can't collide.** Every task gets its own git worktree and branch (`crew/<id>`), started from the lead's branch.
-- **The lead merges on its own,** but only after reviewing the diff and running the tests. It sends work back with `reply` when something's wrong.
-- **Usage limits hand off.** When an agent's account runs out, its work so far is committed and the task carries on with the next account that still has usage. Later tasks skip that account for a few hours.
-- **No crews inside crews.** Agents don't get the crew tools, so an agent can't start agents of its own.
-- **Tasks outlive the lead.** Each agent runs under its own small supervisor, so closing the lead's chat doesn't stop them. `multi-clawd crew` lists every task, and `multi-clawd watch <id>` follows one live.
-
-## Pick an account, open it
-
-Run `multi-clawd` on its own for a picker. Choose with the arrow keys, then press **Enter** for Claude Code in this terminal, or **D** for Claude Desktop.
-
-<p align="center"><img src="docs/picker.svg" alt="The multi-clawd account picker"></p>
-
-Or skip the picker. Every profile gets its own commands, and on Windows its own Start-menu entry:
-
-| | Claude Code | Claude Desktop |
-|---|---|---|
-| **Terminal** | `claude-work` (takes every `claude` argument) | `claude-work-desktop` |
-| **Start menu** | | **Claude WORK**, with Claude's icon and a coloured **W** badge. Right-click to pin it. |
-
-The commands work in PowerShell, cmd and Git Bash on Windows, and in zsh and bash on macOS and Linux.
-
-## What each profile gets
-
-- 🔐 **Its own sign-in, chats and settings** in Claude Desktop and Claude Code, fully separate from every other account.
-- 🧰 **A copy of your setup** to start from: settings, `CLAUDE.md`, skills, commands, agents, hooks, plugins and MCP servers, plus Claude Desktop's MCP servers. It never copies your sign-in, chats or history. Use `--fresh` to start empty.
-- 🔄 **`sync` when your setup changes.** Added a skill or an MCP server to your normal Claude? `multi-clawd sync work` copies them over again and keeps the profile signed in.
-- 🩺 **`doctor` when something drifts.** It's covered below.
-
-## See every account at once
+- **Hit a limit mid-chat?** `multi-clawd move work` copies the folder's latest chat into the `work` account and continues it there.
+- **Know where you are.** Claude Code's status line shows which account you're on and how the crew is doing (unless you already have your own status line).
 
 <p align="center"><img src="docs/list.svg" alt="multi-clawd list"></p>
 
-## Several accounts on one project
-
-Two Claude Code sessions in the same folder edit the same files and undo each other's work. multi-clawd gives each account its own **git worktree**: a second copy of the project on its own branch, sharing the same history. They can work at the same time, and each one uses its own account's usage limit.
-
-```powershell
-cd my-game
-multi-clawd team work alt      # a worktree each, opened in new terminal tabs
-```
-
-- **`team`** makes `../my-game.work` on branch `clawd/work`, and the same for `alt`, starting from the branch you're on. Then it opens each one in its own Windows Terminal tab (a Terminal window on macOS) with that account already running. Leave out the names to bring in every account.
-- **`status`** shows what each account has done so far, and which ones are working right now:
-
-  <p align="center"><img src="docs/status.svg" alt="multi-clawd status"></p>
-
-- **`merge alt`** brings `alt`'s commits into your branch. If its changes clash with yours, it stops and lists the files, and nothing is changed. It won't merge work that `alt` hasn't committed yet. Add `--remove` to delete the worktree and branch afterwards.
-- **A warning when two accounts collide.** Open a second account in a folder another one is already working in, from `claude-<name>`, the picker or `multi-clawd run`, and multi-clawd stops to ask. It offers to move the new one into its own worktree, or to share the folder anyway.
-
-Your project's `CLAUDE.md` is in every worktree, so all the accounts follow the same instructions.
-
 ## `doctor` catches the mix-ups
 
-Claude updates itself and installs move around, so `multi-clawd doctor` checks for:
-
-- shortcuts and commands that are missing or point at an old Claude
-- the commands folder dropping off your `PATH`
-- **a profile signed in to the same account as your main Claude or another profile** (the usual "why am I on the wrong account?")
-- a profile that's now signed in to a different account than before
-- profiles that aren't signed in yet
-
-`multi-clawd doctor --fix` repairs everything it safely can.
+`multi-clawd doctor` checks for shortcuts and commands pointing at an old Claude, the commands folder dropping off your `PATH`, `/multi-clawd` going missing, **a profile signed in to the same account as another** (the usual "why am I on the wrong account?"), and profiles not signed in yet. `--fix` repairs what it safely can.
 
 <p align="center"><img src="docs/doctor.svg" alt="multi-clawd doctor"></p>
 
@@ -138,33 +93,32 @@ Claude updates itself and installs move around, so `multi-clawd doctor` checks f
 
 | Command | |
 |---|---|
+| `/multi-clawd` (in a chat) | That chat leads a crew. Or say "use my team". |
+| `multi-clawd goal "..."` | No chat: a lead works on the goal until it's done (`--as <account>`) |
+| `multi-clawd crew` | Every task, how it's going, and the lead's handoff note |
+| `multi-clawd watch <id>` | Follow one agent live |
+| `multi-clawd clean` | Remove finished agents' worktrees and branches (`--all` for every one) |
+| `multi-clawd add <name>` | New account profile (`--code-only`, `--desktop-only`, `--fresh`) |
 | `multi-clawd` | Pick an account and open Claude Code or Claude Desktop |
-| `multi-clawd add <name>` | New profile. Options: `--code-only`, `--desktop-only`, `--fresh` |
-| `multi-clawd list` | Every profile and which account it's signed in as |
-| `multi-clawd open <name>` | Start Claude Desktop as that profile |
-| `multi-clawd run <name> [args]` | Start Claude Code as that profile |
-| `multi-clawd sync <name>` | Copy your current setup into the profile again |
-| `multi-clawd team [names]` | Give each account its own worktree of this repo and open it (`--no-open` to just make them) |
-| `multi-clawd status` | What each account has done in this repo |
-| `multi-clawd merge <name>` | Bring an account's work into your branch (`--remove` to clean up after) |
-| `multi-clawd lead` | Chat with a lead that hands tasks to your other accounts (`--as <name>`, `--goal "..."`) |
-| `multi-clawd crew` | Every task the lead has handed out, and how it's going |
-| `multi-clawd watch <id>` | Follow one agent's work live |
+| `multi-clawd list` | Every account and who it's signed in as |
+| `multi-clawd open <name>` | Claude Desktop as that account |
+| `multi-clawd run <name> [args]` | Claude Code as that account (same as `claude-<name>`) |
+| `multi-clawd move <name>` | Continue this folder's latest chat on another account (`--from <name>`) |
 | `multi-clawd doctor [--fix]` | Find and repair what drifted |
 | `multi-clawd remove <name>` | Delete a profile (`--keep-data` keeps its files) |
-| `multi-clawd uninstall` | Remove every command and shortcut (`--delete-data` too) |
+| `multi-clawd uninstall` | Remove every command, shortcut and `/multi-clawd` (`--delete-data` too) |
 
 <details>
 <summary><b>How it works</b></summary>
 
 <br>
 
-It doesn't patch or hack anything. Each profile is just a separate data folder:
+It doesn't patch or hack anything.
 
-- **Claude Desktop** is an Electron app, so it gets Electron's standard `--user-data-dir` flag pointing at the profile's folder. On Windows it's started through the Store app's `claude-desktop.exe` alias, which keeps working across Claude updates. The older per-user installer is supported too.
-- **Claude Code** gets `CLAUDE_CONFIG_DIR` pointing at the profile's folder.
+- **The crew** is a small MCP server (`multi-clawd mcp`) plus a `/multi-clawd` skill, set up in each of your Claude Code configs. Each agent is `claude -p` run by a detached supervisor in its own worktree, with `--agent` and `--model` when the lead picks them. Tasks live in the repo's `.git/multi-clawd` folder.
+- **Profiles** are separate data folders. Claude Code gets `CLAUDE_CONFIG_DIR`; Claude Desktop, an Electron app, gets Electron's `--user-data-dir`. On Windows it's started through the Store app's `claude-desktop.exe` alias, which keeps working across updates.
 
-Profiles live in `%LOCALAPPDATA%\multi-clawd` (Windows), `~/Library/Application Support/multi-clawd` (macOS) or `~/.local/share/multi-clawd` (Linux). The commands live in its `bin` folder, which `add` puts on your user `PATH`.
+Profiles live in `%LOCALAPPDATA%\multi-clawd` (Windows), `~/Library/Application Support/multi-clawd` (macOS) or `~/.local/share/multi-clawd` (Linux).
 
 </details>
 
@@ -174,9 +128,8 @@ Profiles live in `%LOCALAPPDATA%\multi-clawd` (Windows), `~/Library/Application 
 <br>
 
 - This is an unofficial community tool. `--user-data-dir` is a standard Electron flag, and `CLAUDE_CONFIG_DIR` is a stable but undocumented Claude Code variable. If Claude changes how either works, multi-clawd will need an update.
-- On Windows, every Claude Desktop window shares one taskbar button, because Windows groups windows by the app they came from. The windows themselves are separate accounts.
+- On Windows, every Claude Desktop window shares one taskbar button. The windows themselves are separate accounts.
 - Claude Desktop isn't available on Linux, so Linux profiles are Claude Code only.
-- On macOS, Claude Code keeps sign-ins in the Keychain. `list` and `doctor` read the account from the profile's `.claude.json`.
 - Set `NO_COLOR=1` for plain output.
 
 </details>
@@ -184,8 +137,8 @@ Profiles live in `%LOCALAPPDATA%\multi-clawd` (Windows), `~/Library/Application 
 ## Development
 
 ```sh
-npm test                      # runs against a fake Claude install; no accounts needed
-node scripts/render-docs.mjs  # redraws the terminal pictures in docs/ from real output
+npm test                      # runs against a stand-in Claude; no accounts needed
+node scripts/render-docs.mjs  # redraws the pictures in docs/ from real output
 ```
 
-<p align="center"><sub>MIT · not affiliated with Anthropic</sub></p>
+<p align="center"><img src="docs/icon.svg" alt="" width="40"><br><sub>MIT · not affiliated with Anthropic</sub></p>

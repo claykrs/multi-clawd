@@ -6,7 +6,7 @@ import readline from "node:readline/promises";
 import { fileURLToPath } from "node:url";
 import * as chat from "../src/chat.js";
 import { doctor } from "../src/doctor.js";
-import { appHome, binDir, codeDir, desktopDir, findDesktop, isMac, isWindows, mainCode } from "../src/paths.js";
+import { appHome, binDir, codeDir, desktopDir, findDesktop, isMac, isWindows } from "../src/paths.js";
 import * as profiles from "../src/profiles.js";
 import * as registry from "../src/registry.js";
 import { removeFromPath, removeShims, shimNames } from "../src/shims.js";
@@ -31,6 +31,7 @@ ${c.bold("Accounts")}
       --code-only              only Claude Code
       --desktop-only           only Claude Desktop
       --fresh                  don't bring your settings, skills, plugins and MCP servers
+  multi-clawd login ${c.cyan("<name>")}     sign a profile in to Claude Code (add offers this right away)
   multi-clawd list             every account and who it's signed in as
   multi-clawd open ${c.cyan("<name>")}      start Claude Desktop as that profile
   multi-clawd run ${c.cyan("<name>")} ...   start Claude Code as that profile (same as claude-<name>)
@@ -68,6 +69,8 @@ async function main(argv) {
       return process.stdin.isTTY && process.stdout.isTTY ? picker() : console.log(HELP);
     case "add":
       return add(positional[0], flags);
+    case "login":
+      return login(positional[0]);
     case "list":
     case "ls":
       return list();
@@ -127,7 +130,7 @@ function setUpChats() {
     }
   }
   if (fresh.length) {
-    ok(`Set up ${c.cyan("/multi-clawd")} and the account badge in Claude Code (${fresh.join(", ")}). In any chat, run /multi-clawd or say "use my team" and that chat leads the crew. Start a new chat to pick it up.
+    ok(`Set up ${c.cyan("/multi-clawd")} in Claude Code (${fresh.join(", ")}). In a new chat, run it or say "use my team".
 `);
   }
 }
@@ -154,7 +157,7 @@ async function picker() {
   return run(item.main ? null : item.name, []);
 }
 
-function add(name, flags) {
+async function add(name, flags) {
   const result = profiles.add(name, {
     code: !flags.has("--desktop-only"),
     desktop: !flags.has("--code-only"),
@@ -162,24 +165,63 @@ function add(name, flags) {
   });
   const { profile } = result;
   ok(`Created profile ${hex(profile.color)(c.bold(name))}.`);
-  if (profile.copied.length) console.log(c.dim(`  Copied from your normal setup: ${profile.copied.join(", ")}.`));
-  console.log("");
-  const rows = [];
-  if (profile.code) rows.push(["Claude Code", c.cyan(`claude-${name}`), c.dim("then /login once")]);
+  if (profile.copied.length) console.log(c.dim(`  Brought over from your normal setup: ${profile.copied.join(", ")}.`));
+  for (const note of result.notes) console.log(`${c.yellow("!")} ${note}`);
+  if (result.pathChanged) console.log(`${c.yellow("!")} Added ${binDir()} to your PATH. Open a new terminal to use the commands.`);
+
+  // sign in straight away: the one step only you can do
+  const interactive = process.stdin.isTTY && process.stdout.isTTY && !flags.has("--no-login");
+  if (profile.code && interactive && (await yes(`\nSign ${name} in to Claude Code now? It opens your browser.`))) {
+    await login(name);
+  } else if (profile.code) {
+    console.log(`\nSign in when you're ready: ${c.cyan(`multi-clawd login ${name}`)}`);
+  }
   if (profile.desktop) {
     const where = result.shortcut ? ` or Start menu › Claude ${name.toUpperCase()}` : "";
-    rows.push(["Claude Desktop", c.cyan(`claude-${name}-desktop`) + where, c.dim("sign in once")]);
+    console.log(`Claude Desktop as ${name}: ${c.cyan(`claude-${name}-desktop`)}${where} ${c.dim("(sign in there once)")}`);
   }
-  console.log(
-    table(rows)
-      .split("\n")
-      .map((line) => `  ${line}`)
-      .join("\n"),
+}
+
+// Signs a profile's Claude Code in, in the browser, then checks it's really a
+// different account: a browser already signed in to your main account would
+// quietly sign the profile in as that one too.
+async function login(name) {
+  if (!name) throw new Error("Which profile? For example: multi-clawd login work");
+  const profile = needProfile(name);
+  if (!profile.code) throw new Error(`Profile "${name}" has no Claude Code part.`);
+  const main = profiles.mainAccount();
+  console.log(c.dim(`  Sign in with the account ${name} should use${main ? `, not ${main}` : ""}. If your browser is already`));
+  console.log(c.dim("  signed in to Claude as that one, sign out there first or open the link in a private window.\n"));
+  const env = { ...process.env, CLAUDE_CONFIG_DIR: codeDir(name) };
+  const claude = process.env.MULTI_CLAWD_CLAUDE || "claude";
+  const code = await new Promise((resolve) => {
+    const child = spawn(`${claude} auth login`, { env, stdio: "inherit", shell: true });
+    child.on("exit", (c) => resolve(c ?? 1));
+    child.on("error", () => resolve(1));
+  });
+  const { email } = profiles.codeAccount(codeDir(name));
+  if (code !== 0 || !email) {
+    console.log(`${c.yellow("!")} ${name} isn't signed in. Try again with: ${c.cyan(`multi-clawd login ${name}`)}`);
+    process.exitCode = 1;
+    return;
+  }
+  const same = [["main", main], ...profiles.list().filter((p) => p.name !== name).map((p) => [p.name, p.account?.email])].find(
+    ([, other]) => other && other.toLowerCase() === email.toLowerCase(),
   );
-  for (const note of result.notes) console.log(`\n${c.yellow("!")} ${note}`);
-  if (result.pathChanged) {
-    console.log(`\n${c.yellow("!")} Added ${binDir()} to your PATH. Open a new terminal to use the commands.`);
+  if (same) {
+    console.log(`${c.red("✗")} ${name} is signed in as ${email}, the same account as ${c.bold(same[0])}.`);
+    console.log(c.dim(`  Sign out of Claude in your browser, then run: multi-clawd login ${name}`));
+    process.exitCode = 1;
+    return;
   }
+  ok(`${hex(profile.color)(c.bold(name))} is signed in as ${email}. The crew can use it now.`);
+}
+
+async function yes(question) {
+  const rl = readline.createInterface({ input: process.stdin, output: process.stdout });
+  const answer = (await rl.question(`${question} ${c.dim("[Y/n]")} `)).trim();
+  rl.close();
+  return !answer || /^y(es)?$/i.test(answer);
 }
 
 function list() {
@@ -363,15 +405,21 @@ function crewList() {
   const tasks = crew.listTasks(repo);
   if (tasks.length === 0 && !crew.readHandoff(repo)) return console.log(`No crew tasks in ${repo.name} yet. Run ${c.cyan("/multi-clawd")} in a Claude Code chat to start one`);
   const color = accountColor;
-  const state = (s) => (s === "running" ? c.green(s) : s === "done" ? c.cyan(s) : s === "merged" ? c.dim(s) : s === "failed" ? c.red(s) : c.yellow(s));
+  const state = (s) => (s === "running" ? c.green(s) : s === "to review" ? c.cyan(s) : s === "merged" ? c.dim(s) : s === "failed" ? c.red(s) : c.yellow(s));
   console.log(
     table([
       [c.dim("task"), c.dim("agent"), c.dim("state"), c.dim("what")],
-      ...tasks.map((t) => [t.id, `${hex(color(t.account))("●")} ${t.account}`, state(t.status), t.title.slice(0, 60) + (t.notes.length ? c.dim(` (${t.notes.at(-1)})`) : "")]),
+      ...tasks.map((t) => {
+        const kind = [t.agentType, t.model].filter(Boolean).join(" · ");
+        return [t.id, `${hex(color(t.account))("●")} ${t.account}`, state(t.status === "done" ? "to review" : t.status), t.title.slice(0, 60) + (kind ? c.dim(`  ${kind}`) : "") + (t.notes.length ? c.dim(` (${t.notes.at(-1)})`) : "")];
+      }),
     ]),
   );
   const handoff = crew.readHandoff(repo);
-  if (handoff) console.log(`\n${c.dim(`Handoff note from ${handoff.by || "the lead"}:`)} ${handoff.note.split("\n").find((l) => l.trim()) || ""}`);
+  if (handoff) {
+    const first = handoff.note.split("\n").find((l) => l.trim()) || "";
+    console.log(`\n${c.dim(`Handoff note from ${handoff.by || "the lead"}:`)} ${first.length > 72 ? `${first.slice(0, 71)}…` : first}`);
+  }
 }
 
 async function watch(id) {
