@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="858" height="198" viewBox="0 0 858 198" role="img" aria-label="claude-alts add">
+  <rect width="858" height="198" rx="12" fill="#0d1117"/>
+  <rect x="0.5" y="0.5" width="857" height="197" rx="11.5" fill="none" stroke="#30363d"/>
+  <circle cx="22" cy="20" r="6" fill="#ff5f57"/><circle cx="42" cy="20" r="6" fill="#febc2e"/><circle cx="62" cy="20" r="6" fill="#28c840"/>
+  <text x="429" y="25" fill="#7d8590" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="13" text-anchor="middle">claude-alts add</text>
+  <g font-family="Cascadia Mono, Consolas, SFMono-Regular, Menlo, monospace" font-size="14">
+  <text x="24" y="62" xml:space="preserve"><tspan fill="#3fb950">❯</tspan><tspan fill="#e6edf3"> claude-alts add work</tspan></text>
+  <text x="24" y="83" xml:space="preserve"><tspan fill="#3fb950">✓</tspan><tspan fill="#e6edf3"> Created profile </tspan><tspan fill="#2563eb" font-weight="700">work</tspan><tspan fill="#e6edf3">.</tspan></text>
+  <text x="24" y="104" xml:space="preserve"><tspan fill="#7d8590">  Copied from your normal setup: settings.json, skills, MCP servers, claude_desktop_config.json.</tspan></text>
+  <text x="24" y="125" xml:space="preserve"></text>
+  <text x="24" y="146" xml:space="preserve"><tspan fill="#e6edf3">  Claude Code      </tspan><tspan fill="#39c5cf">claude-work</tspan><tspan fill="#e6edf3">           </tspan><tspan fill="#7d8590">then /login once</tspan></text>
+  <text x="24" y="167" xml:space="preserve"><tspan fill="#e6edf3">  Claude Desktop   </tspan><tspan fill="#39c5cf">claude-work-desktop</tspan><tspan fill="#e6edf3">   </tspan><tspan fill="#7d8590">sign in once</tspan></text>
+  </g>
+</svg>

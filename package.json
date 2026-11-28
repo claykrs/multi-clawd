@@ -1,6 +1,6 @@
 {
   "name": "claude-alts",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Run several Claude Desktop and Claude Code accounts side by side. Windows first, also macOS and Linux.",
   "type": "module",
   "bin": {

@@ -164,3 +164,78 @@ test("code-only profiles have no desktop part", async () => {
   assert.equal(profile.desktop, false);
   assert.ok(!fs.existsSync(paths.desktopDir("cli")));
 });
+
+test("sync copies your current setup again but keeps the profile's sign-in", async () => {
+  const { profiles, paths } = await load();
+  profiles.add("work");
+  const dir = paths.codeDir("work");
+  // the profile signs in, then you add a skill and an MCP server to your normal setup
+  fs.writeFileSync(path.join(dir, ".credentials.json"), '{"token":"work"}');
+  fs.writeFileSync(
+    path.join(dir, ".claude.json"),
+    JSON.stringify({ oauthAccount: { emailAddress: "work@x.dev" }, mcpServers: { git: { command: "git-mcp" } } }),
+  );
+  fs.mkdirSync(path.join(main, "skills", "new"), { recursive: true });
+  fs.writeFileSync(path.join(main, "skills", "new", "SKILL.md"), "# new");
+  const mainJson = process.env.CLAUDE_ALTS_MAIN_CODE_JSON;
+  const data = JSON.parse(fs.readFileSync(mainJson, "utf8"));
+  data.mcpServers.docs = { command: "docs-mcp" };
+  fs.writeFileSync(mainJson, JSON.stringify(data));
+
+  const copied = profiles.sync("work");
+  assert.ok(copied.includes("skills") && copied.includes("MCP servers"));
+  assert.ok(fs.existsSync(path.join(dir, "skills", "new", "SKILL.md")));
+  const json = JSON.parse(fs.readFileSync(path.join(dir, ".claude.json"), "utf8"));
+  assert.equal(json.oauthAccount.emailAddress, "work@x.dev");
+  assert.deepEqual(Object.keys(json.mcpServers).sort(), ["docs", "git"]);
+  assert.equal(fs.readFileSync(path.join(dir, ".credentials.json"), "utf8"), '{"token":"work"}');
+});
+
+test("sync keeps a profile's own Claude Desktop preferences", async () => {
+  const { profiles, paths } = await load();
+  profiles.add("work");
+  const file = path.join(paths.desktopDir("work"), "claude_desktop_config.json");
+  fs.writeFileSync(file, JSON.stringify({ preferences: { theme: "light" }, mcpServers: {} }));
+  fs.writeFileSync(
+    path.join(process.env.CLAUDE_ALTS_DESKTOP_MAIN_DATA, "claude_desktop_config.json"),
+    JSON.stringify({ preferences: { theme: "dark" }, mcpServers: { fs: { command: "fs-mcp" } } }),
+  );
+  profiles.sync("work");
+  const json = JSON.parse(fs.readFileSync(file, "utf8"));
+  assert.deepEqual(json.preferences, { theme: "light" });
+  assert.deepEqual(Object.keys(json.mcpServers), ["fs"]);
+});
+
+test("the picker moves, wraps and only opens apps a profile has", async () => {
+  const { pickerKey, renderPicker } = await import("../src/ui.js");
+  const items = [
+    { name: "main", color: "#d97757", code: true, desktop: true, account: "me@main.dev" },
+    { name: "cli", color: "#2563eb", code: true, desktop: false, account: null },
+  ];
+  let state = { items, index: 0, done: null };
+  state = pickerKey(state, "up");
+  assert.equal(state.index, 1); // wraps to the bottom
+  assert.equal(pickerKey(state, "d").done, null); // cli has no Claude Desktop
+  assert.deepEqual(pickerKey(state, "return").done, { item: items[1], app: "code" });
+  assert.deepEqual(pickerKey(pickerKey(state, "down"), "d").done, { item: items[0], app: "desktop" });
+  assert.deepEqual(pickerKey(state, "q").done, { cancelled: true });
+  const text = renderPicker(state).replace(/\x1b\[[\d;]*m/g, "");
+  assert.match(text, /me@main\.dev/);
+  assert.match(text, /❯ ● cli\s+not signed in\s+code/);
+});
+
+test("sync replaces plugins even when they hold read-only git objects", async () => {
+  const { profiles, paths } = await load();
+  const pack = path.join(main, "plugins", "marketplaces", "m", ".git", "objects", "pack");
+  fs.mkdirSync(pack, { recursive: true });
+  const object = path.join(pack, "pack-1.pack");
+  fs.writeFileSync(object, "v1");
+  fs.chmodSync(object, 0o444); // git writes its objects read-only
+  profiles.add("work");
+  fs.chmodSync(object, 0o644);
+  fs.writeFileSync(object, "v2");
+  fs.chmodSync(object, 0o444);
+  profiles.sync("work");
+  const copy = path.join(paths.codeDir("work"), "plugins", "marketplaces", "m", ".git", "objects", "pack", "pack-1.pack");
+  assert.equal(fs.readFileSync(copy, "utf8"), "v2");
+});
