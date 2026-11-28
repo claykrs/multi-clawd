@@ -16,3 +16,10 @@ jobs:
         with:
           node-version: ${{ matrix.node }}
       - run: npm test
+      - name: installers parse
+        shell: pwsh
+        run: |
+          $errors = $null
+          [System.Management.Automation.Language.Parser]::ParseFile("$PWD/install.ps1", [ref]$null, [ref]$errors) | Out-Null
+          if ($errors.Count) { $errors; exit 1 }
+          if (-not $IsWindows) { sh -n install.sh }
