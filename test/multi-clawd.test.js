@@ -613,3 +613,18 @@ test("agents can't run crews of their own", async () => {
   const agent = fs.readFileSync(path.join(here, "..", "src", "agent.js"), "utf8");
   assert.match(agent, /"--disallowedTools", "mcp__crew"/);
 });
+
+test("the handoff note carries a lead's summary to the next lead", async () => {
+  crewSetup();
+  const crew = await import("../src/crew.js");
+  const team = await import("../src/team.js");
+  const repo = team.repoAt(makeRepo());
+  assert.equal(crew.readHandoff(repo), null);
+  crew.writeHandoff(repo, "## Goal\nShop UI.\n", "main");
+  crew.writeHandoff(repo, "## Goal\nShop UI, then waves.\n", "work");
+  const saved = crew.readHandoff(repo);
+  assert.equal(saved.by, "work");
+  assert.equal(saved.note, "## Goal\nShop UI, then waves.");
+  assert.match(saved.at, /^\d{4}-\d\d-\d\dT/);
+  assert.match(fs.readFileSync(path.join(repo.common, "multi-clawd", "handoff.prev.md"), "utf8"), /by main/);
+});

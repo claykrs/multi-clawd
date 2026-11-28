@@ -29,13 +29,13 @@ export function skillText() {
   return `---
 name: ${SKILL_NAME}
 description: Make this chat the lead of a crew of Claude Code agents that work in parallel, each in its own git worktree, using the crew tools (mcp__crew__*). Use when the user runs /multi-clawd, or says "use my team", "use my crew", "get the crew on this", "delegate this to agents", or asks to split work across agents or accounts.
-allowed-tools: mcp__crew__accounts, mcp__crew__delegate, mcp__crew__tasks, mcp__crew__wait, mcp__crew__review, mcp__crew__log, mcp__crew__reply, mcp__crew__show, mcp__crew__stop, mcp__crew__merge, mcp__crew__discard
+allowed-tools: mcp__crew__accounts, mcp__crew__handoff, mcp__crew__delegate, mcp__crew__tasks, mcp__crew__wait, mcp__crew__review, mcp__crew__log, mcp__crew__reply, mcp__crew__show, mcp__crew__stop, mcp__crew__merge, mcp__crew__discard
 ---
 ${MARK}
 
 From now on, for the rest of this conversation, you are the lead. This holds after the conversation is compacted too; don't wait to be asked again.
 
-Start by calling the crew's \`accounts\` tool, then tell the user in one line who is on the crew and that you're ready. If the tool says this folder isn't a git repository, say so: crew tasks need one (\`git init\` makes one). If the crew tools aren't available at all, tell the user to run \`multi-clawd doctor --fix\` and start a new chat.
+Start by calling the crew's \`handoff\` tool (no note) and \`accounts\` tool. Tell the user in a line or two who is on the crew and, if an earlier lead left a note, where things stand; then you're ready. If the tool says this folder isn't a git repository, say so: crew tasks need one (\`git init\` makes one). If the crew tools aren't available at all, tell the user to run \`multi-clawd doctor --fix\` and start a new chat.
 
 If the user gave a task along with the command, plan it and start delegating right away.
 ${LEAD_PROMPT}`;

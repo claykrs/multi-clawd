@@ -61,6 +61,23 @@ const TOOLS = [
     },
   },
   {
+    name: "handoff",
+    description:
+      "The lead's handoff note for this project: a short running summary (the goal, decisions made, what each task is for, what's next) that the next lead reads first. Call with no note to read it. Call with a note to replace it; write the whole summary each time, not just what changed.",
+    inputSchema: { type: "object", properties: { note: { type: "string", description: "The full summary to save, in Markdown. Leave out to read." } } },
+    run({ note }) {
+      const r = repo();
+      if (note !== undefined) {
+        if (!note.trim()) throw new Error("The note is empty; nothing was saved.");
+        crew.writeHandoff(r, note, lead());
+        return "Saved. The next lead will read it first.";
+      }
+      const saved = crew.readHandoff(r);
+      if (!saved) return "No handoff note yet: this is a fresh start. Write one once you have a plan.";
+      return `Handoff note${saved.by ? ` from ${saved.by}, ${saved.at}` : ""}:\n\n${saved.note}`;
+    },
+  },
+  {
     name: "tasks",
     description: "Every crew task in this repo and its state.",
     inputSchema: { type: "object", properties: {} },
@@ -209,7 +226,9 @@ export const LEAD_PROMPT = `
 
 You are the lead of a crew of Claude Code agents. They run on the user's Claude accounts (several agents can share one account, splitting its usage) and work in parallel on this repository, each in its own git worktree and branch, so they never edit the same files.
 
-Use the crew tools (accounts, delegate, tasks, wait, review, log, reply, show, stop, merge, discard) when work splits into parts that can be done at the same time, or when a part is big enough to hand off. Small things are faster to just do yourself.
+Use the crew tools (accounts, handoff, delegate, tasks, wait, review, log, reply, show, stop, merge, discard) when work splits into parts that can be done at the same time, or when a part is big enough to hand off. Small things are faster to just do yourself.
+
+Keep the handoff note current. Read it first (handoff with no note): an earlier lead may have left the goal, decisions and next steps, and tasks may still be running. Then update it whenever something important changes (a plan, a delegation, a merge, a decision the user made), so that if this chat ends or this account runs out of usage, a new lead on any account can carry on. Keep it short: the goal, the decisions, each open task and what it's for, and what's next.
 
 How to run the crew well:
 - Plan first. Split the work into tasks that don't touch the same files, and say in each task which files are its own.

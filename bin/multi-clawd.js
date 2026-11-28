@@ -426,7 +426,7 @@ async function lead(rest) {
 function crewList() {
   const repo = needRepo();
   const tasks = crew.listTasks(repo);
-  if (tasks.length === 0) return console.log(`No crew tasks in ${repo.name} yet. Start a lead with: ${c.cyan("multi-clawd lead")}`);
+  if (tasks.length === 0 && !crew.readHandoff(repo)) return console.log(`No crew tasks in ${repo.name} yet. Start a lead with: ${c.cyan("multi-clawd lead")}`);
   const color = (name) => registry.load().profiles[name]?.color || "#d97757";
   const state = (s) => (s === "running" ? c.green(s) : s === "done" ? c.cyan(s) : s === "merged" ? c.dim(s) : s === "failed" ? c.red(s) : c.yellow(s));
   console.log(
@@ -435,6 +435,8 @@ function crewList() {
       ...tasks.map((t) => [t.id, `${hex(color(t.account))("●")} ${t.account}`, state(t.status), t.title.slice(0, 60) + (t.notes.length ? c.dim(` (${t.notes.at(-1)})`) : "")]),
     ]),
   );
+  const handoff = crew.readHandoff(repo);
+  if (handoff) console.log(`\n${c.dim(`Handoff note from ${handoff.by || "the lead"}:`)} ${handoff.note.split("\n").find((l) => l.trim()) || ""}`);
 }
 
 async function watch(id) {

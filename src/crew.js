@@ -39,11 +39,16 @@ export function listTasks(repo) {
   const tasks = [];
   for (const id of fs.readdirSync(root)) {
     try {
-      const task = readTask(taskDir(repo, id));
-      // a supervisor that died without saying so (PC restarted, killed)
+      let task = readTask(taskDir(repo, id));
+      // a supervisor that died without saying so (PC restarted, killed).
+      // Read again once it's gone: it may have finished and written its
+      // result between the first read and the check.
       if (task.status === "running" && task.agentPid && !alive(task.agentPid)) {
-        task.status = "interrupted";
-        writeTask(task);
+        task = readTask(taskDir(repo, id));
+        if (task.status === "running") {
+          task.status = "interrupted";
+          writeTask(task);
+        }
       }
       tasks.push(task);
     } catch {}
@@ -58,6 +63,32 @@ export function getTask(repo, id) {
     throw new Error(`No task ${id}. Known: ${known.join(", ") || "none"}`);
   }
   return listTasks(repo).find((t) => t.id === id);
+}
+
+// ---- the lead's handoff note ----
+// A short running summary the lead keeps (goal, decisions, what's next), so a
+// new lead (another chat, or another account after a usage limit) picks up
+// where the last one stopped. The previous note is kept as handoff.prev.md.
+
+const handoffFile = (repo) => path.join(repo.common, "multi-clawd", "handoff.md");
+
+export function readHandoff(repo) {
+  try {
+    const text = fs.readFileSync(handoffFile(repo), "utf8");
+    const [, by, at, body] = text.match(/^<!-- by (.*?) at (.*?) -->\n([\s\S]*)$/) || [null, null, null, text];
+    return { by, at, note: body.trim() };
+  } catch {
+    return null;
+  }
+}
+
+export function writeHandoff(repo, note, by) {
+  const file = handoffFile(repo);
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  if (fs.existsSync(file)) fs.copyFileSync(file, file.replace(/\.md$/, ".prev.md"));
+  const tmp = `${file}.${process.pid}.tmp`;
+  fs.writeFileSync(tmp, `<!-- by ${by} at ${new Date().toISOString()} -->\n${note.trim()}\n`);
+  fs.renameSync(tmp, file);
 }
 
 function alive(pid) {

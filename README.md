@@ -67,6 +67,7 @@ The lead gets a set of crew tools and instructions for using them well:
 | `reply` | Send fixes back. The agent continues in the same conversation and worktree. |
 | `merge` / `discard` | Land the work (it stops on conflicts and changes nothing), or throw it away |
 | `show` / `log` / `stop` / `tasks` / `accounts` | Watch, peek, stop, list |
+| `handoff` | The lead's running summary: the goal, decisions and what's next. A new lead reads it first, so a fresh chat, or another account after a usage limit, carries on where the last one stopped. |
 
 - **Agents can't collide.** Every task gets its own git worktree and branch (`crew/<id>`), started from the lead's branch.
 - **The lead merges on its own,** but only after reviewing the diff and running the tests. It sends work back with `reply` when something's wrong.
