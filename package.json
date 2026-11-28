@@ -1,7 +1,7 @@
 {
   "name": "multi-clawd",
   "version": "0.8.0",
-  "description": "Type /multi-clawd in any Claude Code chat and it leads a crew of agents working in parallel, on your other Claude accounts. Plus separate Claude Desktop and Claude Code accounts side by side.",
+  "description": "Multi-Claude for Claude Code: type /multi-clawd in any chat and it leads a crew of Claude agents working in parallel, on your other Claude accounts. Plus separate Claude accounts side by side.",
   "type": "module",
   "bin": {
     "multi-clawd": "bin/multi-clawd.js"
@@ -25,9 +25,18 @@
     "claude",
     "claude-code",
     "claude-desktop",
+    "multi-claude",
+    "claude-agents",
+    "claude-code-plugin",
     "anthropic",
+    "ai-agents",
+    "parallel-agents",
+    "multi-agent",
+    "orchestration",
+    "git-worktree",
+    "mcp",
+    "mcp-server",
     "multiple-accounts",
-    "profiles",
     "account-switcher",
     "windows"
   ],

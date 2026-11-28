@@ -11,7 +11,7 @@
 </p>
 
 <p align="center">
-  Type <b>/multi-clawd</b> in any Claude Code chat and it becomes a <b>lead</b>: it hands work to <b>agents</b> that run in parallel, reviews what they did and merges it. Add a second Claude account, and the agents run on that account's usage, so the work gets done faster without draining yours.
+  <b>Multi-Claude for Claude Code.</b> Type <b>/multi-clawd</b> in any Claude Code chat and it becomes a <b>lead</b>: it hands work to <b>agents</b> that run in parallel, reviews what they did and merges it. Add a second Claude account, and the agents run on that account's usage, so the work gets done faster without draining yours.
 </p>
 
 ---

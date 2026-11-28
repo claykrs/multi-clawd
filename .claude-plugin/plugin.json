@@ -10,7 +10,10 @@
   "repository": "https://github.com/claykrs/multi-clawd",
   "license": "MIT",
   "keywords": [
+    "claude",
+    "multi-claude",
     "agents",
+    "claude-agents",
     "parallel",
     "worktrees",
     "multi-account",
