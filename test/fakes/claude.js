@@ -7,6 +7,7 @@ import path from "node:path";
 
 const args = process.argv.slice(2);
 const resume = args.includes("--resume") ? args[args.indexOf("--resume") + 1] : null;
+const flag = (name) => (args.includes(name) ? ` ${name} ${args[args.indexOf(name) + 1]}` : "");
 const dir = process.env.CLAUDE_CONFIG_DIR;
 const account = dir ? path.basename(path.dirname(dir)) : "main";
 const say = (event) => process.stdout.write(`${JSON.stringify(event)}\n`);
@@ -25,5 +26,5 @@ process.stdin.on("end", async () => {
   say({ type: "assistant", message: { content: [{ type: "tool_use", name: "Write", input: { file_path: name } }] } });
   fs.writeFileSync(name, `${prompt.split("\n")[0]}\n`);
   say({ type: "assistant", message: { content: [{ type: "text", text: `Wrote ${name}.` }] } });
-  say({ type: "result", is_error: false, result: `Done as ${account}${resume ? " (follow-up)" : ""}.`, session_id: session });
+  say({ type: "result", is_error: false, result: `Done as ${account}${resume ? " (follow-up)" : ""}.${flag("--agent")}${flag("--model")}`, session_id: session });
 });

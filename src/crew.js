@@ -11,7 +11,7 @@ import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { codeDir } from "./paths.js";
+import { codeDir, mainCode } from "./paths.js";
 import { codeAccount } from "./profiles.js";
 import * as registry from "./registry.js";
 import { git, repoAt, tryGit } from "./repo.js";
@@ -63,6 +63,25 @@ export function getTask(repo, id) {
     throw new Error(`No task ${id}. Known: ${known.join(", ") || "none"}`);
   }
   return listTasks(repo).find((t) => t.id === id);
+}
+
+// ---- agent types ----
+
+// The agent types an agent can run as: yours (~/.claude/agents) and the
+// project's (.claude/agents), like the ones Claude Code's own Agent tool uses.
+export function agentTypes(repo) {
+  const names = new Set();
+  for (const dir of [path.join(mainCode().dir, "agents"), path.join(repo.top, ".claude", "agents")]) {
+    let files = [];
+    try {
+      files = fs.readdirSync(dir).filter((f) => f.endsWith(".md"));
+    } catch {}
+    for (const file of files) {
+      const text = fs.readFileSync(path.join(dir, file), "utf8");
+      names.add(text.match(/^---[\s\S]*?^name:\s*["']?([^"'\r\n]+)/m)?.[1]?.trim() || file.slice(0, -3));
+    }
+  }
+  return [...names].sort();
 }
 
 // ---- the lead's handoff note ----
@@ -125,8 +144,9 @@ export function pickAccount(repo, { requested, lead, isSignedIn } = {}) {
   const limited = limitedAccounts(repo);
   const free = all.filter((a) => !limited.has(a));
   if (free.length === 0) throw new Error(`Every account is at its usage limit (${all.join(", ")}).`);
+  // other accounts first, so the lead's own usage lasts; then the least busy
   const running = listTasks(repo).filter((t) => t.status === "running");
-  const load = (a) => running.filter((t) => t.account === a).length + (a === lead ? 0.5 : 0);
+  const load = (a) => (a === lead ? 1000 : 0) + running.filter((t) => t.account === a).length;
   return [...free].sort((a, b) => load(a) - load(b))[0];
 }
 
@@ -142,8 +162,12 @@ export function limitedAccounts(repo) {
 
 // ---- tasks ----
 
-export function createTask(repo, { prompt, title, account, lead, base, isSignedIn }) {
-  if (!prompt?.trim()) throw new Error("The task needs a description.");
+const SAFE = /^[\w.:@/-]+$/;
+
+export function createTask(repo, { prompt, title, account, lead, base, isSignedIn, agentType, model }) {
+  if (!prompt?.trim()) throw new Error("The task needs a prompt.");
+  if (agentType && !SAFE.test(agentType)) throw new Error(`"${agentType}" isn't an agent type name.`);
+  if (model && !SAFE.test(model)) throw new Error(`"${model}" isn't a model name.`);
   const id = `${Date.now().toString(36).slice(-5)}${crypto.randomBytes(2).toString("hex")}`;
   const chosen = pickAccount(repo, { requested: account, lead, isSignedIn });
   const branch = `crew/${id}`;
@@ -156,6 +180,8 @@ export function createTask(repo, { prompt, title, account, lead, base, isSignedI
     id,
     title: title || prompt.split("\n")[0].slice(0, 80),
     prompt,
+    agentType: agentType || null,
+    model: model || null,
     account: chosen,
     status: "queued",
     branch,

@@ -17,8 +17,10 @@ export const AGENT_RULES = `
 ---
 You are an agent working under a lead agent, in your own git worktree on your own branch, so nobody else's edits can collide with yours.
 - Do the task fully, then commit your work with a clear message.
+- Before you finish, run the project's tests (or the checks your task names) and fix what fails. If there are no tests, check your work another way.
 - Don't ask questions; nobody will answer. Make a reasonable call and say what you assumed.
-- End with a short report: what you changed, how you checked it, and anything left undone.`;
+- You can use your own subagents for parts of the task, like any Claude Code session.
+- End with a short report: what you changed, exactly which tests or checks you ran and whether they passed, and anything left undone.`;
 
 const LIMIT = /(usage|rate|weekly|5-hour|session) limit|limit (reached|exceeded)|out of (usage|extra usage|credits)|resets? (at|in) /i;
 export const looksLikeLimit = (text) => LIMIT.test(text || "");
@@ -60,6 +62,8 @@ function runClaude(task, account, prompt, resume) {
   return new Promise((resolve) => {
     const args = ["-p", "--output-format", "stream-json", "--verbose", "--dangerously-skip-permissions", "--disallowedTools", "mcp__crew"];
     if (resume) args.push("--resume", resume);
+    if (task.agentType) args.push("--agent", task.agentType);
+    if (task.model) args.push("--model", task.model);
     const env = { ...process.env, MULTI_CLAWD_AGENT: "1" };
     if (account === "main") delete env.CLAUDE_CONFIG_DIR;
     else env.CLAUDE_CONFIG_DIR = codeDir(account);

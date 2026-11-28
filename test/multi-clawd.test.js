@@ -632,3 +632,24 @@ test("the badge shows the crew's tasks for the project the session is in", async
     delete process.env.FAKE_DELAY_MS;
   }
 });
+
+test("delegating works like the Agent tool: an agent type and a model, on another account first", async () => {
+  crewSetup();
+  const { profiles } = await load();
+  const crew = await import("../src/crew.js");
+  profiles.add("alt");
+  const dir = makeRepo();
+  fs.mkdirSync(path.join(dir, ".claude", "agents"), { recursive: true });
+  fs.writeFileSync(path.join(dir, ".claude", "agents", "code-reviewer.md"), "---\nname: reviewer\ndescription: reviews\n---\nReview.");
+  const repo = crew.repoAt(dir);
+  assert.deepEqual(crew.agentTypes(repo), ["reviewer"]);
+
+  // the lead is main, so the work goes to alt even though both are free
+  assert.equal(crew.pickAccount(repo, { lead: "main" }), "alt");
+  const task = crew.launch(crew.createTask(repo, { prompt: "review the shop branch", title: "Review shop", lead: "main", agentType: "reviewer", model: "sonnet" }));
+  assert.equal(task.account, "alt");
+  const { tasks } = await crew.wait(repo, [task.id], { timeoutMs: 30000, pollMs: 200 });
+  assert.equal(tasks[0].status, "done", tasks[0].error);
+  assert.match(tasks[0].result, /--agent reviewer --model sonnet/);
+  assert.throws(() => crew.createTask(repo, { prompt: "x", agentType: "a b; rm -rf /" }), /isn't an agent type name/);
+});

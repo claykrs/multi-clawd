@@ -27,7 +27,7 @@ function watch(task) {
 const TOOLS = [
   {
     name: "accounts",
-    description: "Which Claude accounts can take tasks, how busy each is, and which are at their usage limit.",
+    description: "Which Claude accounts can take tasks, how busy each is, which are at their usage limit, and the agent types you can delegate to.",
     inputSchema: { type: "object", properties: {} },
     run() {
       const r = repo();
@@ -36,28 +36,39 @@ const TOOLS = [
       return crew
         .accounts()
         .map((a) => `${a}${a === lead() ? " (you, the lead)" : ""}: ${running.filter((t) => t.account === a).length} running${limited.has(a) ? ", at its usage limit" : ""}`)
-        .join("\n");
+        .join("\n")
+        .concat(`\nagent types: ${crew.agentTypes(r).join(", ") || "none of your own; agents run as general agents"}`);
     },
   },
   {
     name: "delegate",
     description:
-      "Hand a self-contained task to an agent account. It works in its own git worktree and branch, starting from your current branch, so agents never collide. Returns at once with a task id; use wait to get the result. Write the task so it stands alone: the agent doesn't see this conversation.",
+      "Start an agent on another Claude account, like your own Agent tool but in parallel on that account's usage. It's a full Claude Code session in its own git worktree and branch (started from your current branch), so agents never collide, and it can use its own subagents. It runs the project's tests before it reports. Returns at once with a task id; use wait for its report. The agent doesn't see this conversation, so the prompt must stand alone.",
     inputSchema: {
       type: "object",
       properties: {
-        task: { type: "string", description: "Everything the agent needs: goal, files, constraints, how to check its work." },
-        title: { type: "string", description: "A few words for listings." },
-        account: { type: "string", description: "A specific account; leave out to pick the least busy one." },
+        description: { type: "string", description: "A short (3-5 word) description of the task." },
+        prompt: { type: "string", description: "The task for the agent: goal, files, constraints, and how to check the work." },
+        subagent_type: { type: "string", description: "Run as one of your agent types (for example a reviewer or tester); accounts lists them. Leave out for a general agent." },
+        model: { type: "string", description: "sonnet, opus, haiku or a full model id. A faster model for simple tasks, the strongest for hard ones. Leave out for the account's default." },
+        account: { type: "string", description: "A specific account. Leave out to pick automatically: other accounts first, then the least busy." },
         visible: { type: "boolean", description: "Open a terminal tab that shows the agent working live. Default false." },
       },
-      required: ["task"],
+      required: ["prompt"],
     },
-    run({ task, title, account, visible }) {
-      const created = crew.createTask(repo(), { prompt: task, title, account, lead: lead() });
+    run({ description, prompt, subagent_type, model, account, visible, task, title }) {
+      const created = crew.createTask(repo(), {
+        prompt: prompt ?? task,
+        title: description ?? title,
+        account,
+        lead: lead(),
+        agentType: subagent_type,
+        model,
+      });
       crew.launch(created);
       const shown = visible ? watch(created) : false;
-      return `Started ${created.id} on the ${created.account} account, in ${created.worktree} (branch ${created.branch}).${shown ? " Opened a tab showing it." : ""}`;
+      const as = [created.agentType && `as ${created.agentType}`, created.model && `on ${created.model}`].filter(Boolean).join(", ");
+      return `Started ${created.id} on the ${created.account} account${as ? ` (${as})` : ""}, in ${created.worktree} (branch ${created.branch}).${shown ? " Opened a tab showing it." : ""}`;
     },
   },
   {
@@ -234,7 +245,8 @@ How to run the crew well:
 - Plan first. Split the work into tasks that don't touch the same files, and say in each task which files are its own.
 - Each task must stand alone: the agent doesn't see this conversation. Give it the goal, the files, the constraints, and how to check its work (which tests to run).
 - delegate returns immediately. Start every independent task, then wait for them together.
-- Review every result before merging: read the report and the diff with review, and run the tests. If something is wrong, send it back with reply; the agent continues with its own context.
+- Delegate like you use your own Agent tool: a short description, a prompt that stands alone, an agent type when one fits (a reviewer to check another agent's branch, a tester to write tests), and a model that fits the task (a fast one for simple work, the strongest for hard work).
+- Review every result before merging: read the report and the diff with review. Agents run the tests before they report; never merge work whose report doesn't show the tests passing. If something is wrong, send it back with reply; the agent continues with its own context.
 - Merge only work you've reviewed and tested. If a merge conflicts, have the agent rebase onto your branch (reply) or fix it yourself.
 - An account at its usage limit hands its task to the next account automatically; you'll see it in the task's notes.
 - Use visible: true (or show) when the user wants to watch an agent work.
