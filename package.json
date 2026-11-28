@@ -1,0 +1,36 @@
+{
+  "name": "claude-alts",
+  "version": "0.1.0",
+  "description": "Run several Claude Desktop and Claude Code accounts side by side. Windows first, also macOS and Linux.",
+  "type": "module",
+  "bin": {
+    "claude-alts": "bin/claude-alts.js"
+  },
+  "files": [
+    "bin",
+    "src",
+    "README.md",
+    "LICENSE"
+  ],
+  "scripts": {
+    "test": "node --test test/*.test.js"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "keywords": [
+    "claude",
+    "claude-code",
+    "claude-desktop",
+    "anthropic",
+    "multiple-accounts",
+    "profiles",
+    "account-switcher",
+    "windows"
+  ],
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/claykrs/claude-alts.git"
+  },
+  "license": "MIT"
+}
