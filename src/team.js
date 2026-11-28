@@ -27,7 +27,17 @@ function tryGit(cwd, ...args) {
   }
 }
 
-const norm = (dir) => path.resolve(dir).replace(/[\\/]+$/, "").toLowerCase();
+// one spelling per folder: Windows can name the same one with an 8.3 short
+// path (C:\Users\RUNNER~1) or its long name, and in any letter case
+function norm(dir) {
+  let full = path.resolve(dir);
+  try {
+    full = fs.realpathSync.native(full);
+  } catch {}
+  return full.replace(/[\\/]+$/, "").toLowerCase();
+}
+
+export const sameDir = (a, b) => norm(a) === norm(b);
 
 // The repo the folder belongs to, or null outside git.
 export function repoAt(cwd) {

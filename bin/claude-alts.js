@@ -278,7 +278,7 @@ function teamUp(names, flags) {
 function status() {
   const repo = needRepo();
   const rows = team.teamStatus(repo);
-  const here = team.sessions(repo).filter((s) => path.resolve(s.dir).toLowerCase() === repo.main.toLowerCase());
+  const here = team.sessions(repo).filter((s) => team.sameDir(s.dir, repo.main));
   if (here.length) console.log(`${c.dim("In your checkout:")} ${here.map((s) => c.bold(s.profile)).join(", ")}\n`);
   if (rows.length === 0) return console.log(`No account worktrees in ${repo.name}. Start some with: ${c.cyan("claude-alts team")}`);
   const color = (name) => registry.load().profiles[name]?.color || "#d97757";
