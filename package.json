@@ -1,6 +1,6 @@
 {
   "name": "multi-clawd",
-  "version": "0.5.0",
+  "version": "0.6.0",
   "description": "One Claude Code session leads, the rest work as its crew in parallel, on one account or several. Plus separate Claude Desktop and Claude Code accounts side by side. Windows first, also macOS and Linux.",
   "type": "module",
   "bin": {

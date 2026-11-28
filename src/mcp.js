@@ -57,7 +57,7 @@ const TOOLS = [
       const created = crew.createTask(repo(), { prompt: task, title, account, lead: lead() });
       crew.launch(created);
       const shown = visible ? watch(created) : false;
-      return `Started ${created.id} on ${created.account}, in ${created.worktree} (branch ${created.branch}).${shown ? " Opened a tab showing it." : ""}`;
+      return `Started ${created.id} on the ${created.account} account, in ${created.worktree} (branch ${created.branch}).${shown ? " Opened a tab showing it." : ""}`;
     },
   },
   {
@@ -185,6 +185,7 @@ export function serve(input = process.stdin, output = process.stdout) {
       case "ping":
         return reply({});
       case "tools/list":
+        if (process.env.MULTI_CLAWD_AGENT) return reply({ tools: [] }); // agents don't run crews of their own
         return reply({ tools: TOOLS.map(({ name, description, inputSchema }) => ({ name, description, inputSchema })) });
       case "tools/call": {
         const tool = TOOLS.find((t) => t.name === msg.params?.name);
@@ -206,7 +207,7 @@ export function serve(input = process.stdin, output = process.stdout) {
 export const LEAD_PROMPT = `
 # You lead a crew
 
-You are the lead of a crew of Claude Code agents, each signed in to a different Claude account (the user's other accounts). They work in parallel on this repository, each in its own git worktree and branch, so they never edit the same files.
+You are the lead of a crew of Claude Code agents. They run on the user's Claude accounts (several agents can share one account, splitting its usage) and work in parallel on this repository, each in its own git worktree and branch, so they never edit the same files.
 
 Use the crew tools (accounts, delegate, tasks, wait, review, log, reply, show, stop, merge, discard) when work splits into parts that can be done at the same time, or when a part is big enough to hand off. Small things are faster to just do yourself.
 

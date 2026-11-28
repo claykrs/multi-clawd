@@ -1,6 +1,7 @@
 // Creating, describing and removing profiles.
 import fs from "node:fs";
 import path from "node:path";
+import * as chat from "./chat.js";
 import { codeDir, desktopDir, exists, findDesktop, isWindows, mainCode, profileDir } from "./paths.js";
 import * as registry from "./registry.js";
 import { addToPath, removeShims, writeShims } from "./shims.js";
@@ -57,6 +58,13 @@ export function add(name, { code = true, desktop = true, copySetup = true } = {}
       shortcut = makeShortcut(name, profile, app);
     } catch (error) {
       notes.push(`Couldn't make the Start-menu shortcut (${error.message}). Run: multi-clawd doctor --fix`);
+    }
+  }
+  if (code) {
+    try {
+      chat.install({ lead: name, dir: codeDir(name), json: path.join(codeDir(name), ".claude.json") });
+    } catch (error) {
+      notes.push(`Couldn't set up /multi-clawd (${error.message}). Run: multi-clawd doctor --fix`);
     }
   }
   const pathChanged = addToPath();

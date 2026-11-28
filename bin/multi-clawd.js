@@ -4,6 +4,7 @@ import fs from "node:fs";
 import path from "node:path";
 import readline from "node:readline/promises";
 import { fileURLToPath } from "node:url";
+import * as chat from "../src/chat.js";
 import { doctor } from "../src/doctor.js";
 import { appHome, binDir, codeDir, desktopDir, findDesktop, isMac, isWindows } from "../src/paths.js";
 import * as profiles from "../src/profiles.js";
@@ -45,8 +46,9 @@ ${c.bold("One account leads, the others are its agents")} ${c.dim("(run inside a
       --goal ${c.cyan('"..."')}             no chat: the lead works on the goal until it's done
   multi-clawd crew             every task the lead has handed out, and how it's going
   multi-clawd watch ${c.cyan("<id>")}       follow one agent's work live
+  ${c.dim('or, in any Claude Code chat: /multi-clawd, or just say "use my team"')}
 
-  multi-clawd doctor [--fix]   find and repair broken shortcuts, commands and account mix-ups
+  multi-clawd doctor [--fix]   find and repair broken shortcuts, commands, /multi-clawd and account mix-ups
   multi-clawd remove ${c.cyan("<name>")}    delete a profile and its data (--keep-data to keep it)
   multi-clawd uninstall        remove every command and shortcut (--delete-data too)
 
@@ -62,6 +64,7 @@ async function main(argv) {
     if (moved) ok(`Moved your profiles from ${moved.old} to ${moved.now} and rebuilt their commands and shortcuts.
 `);
   }
+  if (!["mcp", "_agent", "uninstall", "doctor"].includes(command) && !process.env.MULTI_CLAWD_NO_CHAT_SETUP) setUpChats();
   switch (command) {
     case undefined:
       return process.stdin.isTTY && process.stdout.isTTY ? picker() : console.log(HELP);
@@ -112,6 +115,25 @@ async function main(argv) {
 }
 
 const ok = (text) => console.log(`${c.green("✓")} ${text}`);
+
+// keep /multi-clawd and the crew tools current in every Claude Code setup
+function setUpChats() {
+  const fresh = [];
+  for (const setup of chat.setups()) {
+    const missing = chat.problems(setup);
+    if (!missing.length) continue;
+    try {
+      chat.install(setup);
+      if (missing.some((m) => !m.includes("out of date"))) fresh.push(setup.lead);
+    } catch (error) {
+      console.log(`${c.yellow("!")} Couldn't set up /multi-clawd for ${setup.lead}: ${error.message}`);
+    }
+  }
+  if (fresh.length) {
+    ok(`Set up ${c.cyan("/multi-clawd")} in Claude Code (${fresh.join(", ")}). In any chat, run it or say "use my team" and that chat leads the crew. Start a new chat to pick it up.
+`);
+  }
+}
 
 // your normal Claude plus every profile, for the picker
 function accounts() {
@@ -513,6 +535,7 @@ async function uninstall(flags) {
     removeShims(name);
     if (isWindows) removeShortcut(name);
   }
+  for (const setup of chat.setups()) chat.uninstall(setup);
   removeFromPath();
   fs.rmSync(binDir(), { recursive: true, force: true });
   if (deleteData) fs.rmSync(appHome(), { recursive: true, force: true });

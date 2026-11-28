@@ -69,7 +69,9 @@ test("add copies your setup but not your sign-in or history", async () => {
   assert.ok(!fs.existsSync(path.join(dir, ".credentials.json")));
   assert.ok(!fs.existsSync(path.join(dir, "projects")));
   const json = JSON.parse(fs.readFileSync(path.join(dir, ".claude.json"), "utf8"));
-  assert.deepEqual(json, { mcpServers: { git: { command: "git-mcp" } } }); // no oauthAccount
+  assert.deepEqual(Object.keys(json), ["mcpServers"]); // no oauthAccount
+  assert.deepEqual(json.mcpServers.git, { command: "git-mcp" });
+  assert.equal(json.mcpServers.crew.env.MULTI_CLAWD_LEAD, "work"); // and the crew tools, leading as itself
   const plugins = fs.readFileSync(path.join(dir, "plugins", "installed_plugins.json"), "utf8");
   assert.match(plugins, new RegExp(JSON.stringify(dir).slice(1, -1).replace(/\\/g, "\\\\")));
   assert.ok(fs.existsSync(path.join(paths.desktopDir("work"), "claude_desktop_config.json")));
@@ -79,7 +81,10 @@ test("--fresh copies nothing", async () => {
   const { profiles, paths } = await load();
   const { profile } = profiles.add("clean", { copySetup: false });
   assert.deepEqual(profile.copied, []);
-  assert.deepEqual(fs.readdirSync(paths.codeDir("clean")), []);
+  // nothing of yours, only /multi-clawd
+  assert.deepEqual(fs.readdirSync(path.join(paths.codeDir("clean"), "skills")), ["multi-clawd"]);
+  const json = JSON.parse(fs.readFileSync(path.join(paths.codeDir("clean"), ".claude.json"), "utf8"));
+  assert.deepEqual(Object.keys(json.mcpServers), ["crew"]);
 });
 
 test("the claude-<name> command starts claude with the profile's config dir", async () => {
@@ -144,7 +149,7 @@ test("doctor notices a profile that switched accounts", async () => {
   const json = path.join(paths.codeDir("alt"), ".claude.json");
   fs.writeFileSync(path.join(paths.codeDir("alt"), ".credentials.json"), "{}");
   fs.writeFileSync(json, JSON.stringify({ oauthAccount: { emailAddress: "alt@x.dev" } }));
-  assert.equal(doctor().problems.length, 0);
+  assert.equal(doctor().problems.filter((p) => !p.message.startsWith("/multi-clawd")).length, 0);
   fs.writeFileSync(json, JSON.stringify({ oauthAccount: { emailAddress: "other@x.dev" } }));
   assert.ok(doctor().problems.some((p) => /was alt@x.dev and is now other@x.dev/.test(p.message)));
 });
@@ -545,4 +550,66 @@ test("the old claude-alts folder moves to multi-clawd, with commands rebuilt", a
     if (savedXdg === undefined) delete process.env.XDG_DATA_HOME;
     else process.env.XDG_DATA_HOME = savedXdg;
   }
+});
+
+test("every Claude Code setup gets /multi-clawd and the crew tools, kept current by doctor", async () => {
+  const { profiles, doctor } = await load();
+  const chat = await import("../src/chat.js");
+  profiles.add("alt");
+  const mainJson = process.env.MULTI_CLAWD_MAIN_CODE_JSON;
+  const before = JSON.parse(fs.readFileSync(mainJson, "utf8"));
+
+  // your normal Claude isn't set up yet; doctor says so and fixes it
+  assert.ok(doctor().problems.some((p) => p.profile === null && /\/multi-clawd/.test(p.message)));
+  doctor({ fix: true });
+  assert.ok(!doctor().problems.some((p) => /\/multi-clawd/.test(p.message)));
+
+  const skill = fs.readFileSync(path.join(main, "skills", "multi-clawd", "SKILL.md"), "utf8");
+  assert.match(skill, /^---\nname: multi-clawd\n/);
+  assert.match(skill, /use my team/);
+  assert.match(skill, /allowed-tools: mcp__crew__accounts,/);
+  assert.match(skill, /# You lead a crew/);
+  const after = JSON.parse(fs.readFileSync(mainJson, "utf8"));
+  assert.deepEqual(after.oauthAccount, before.oauthAccount); // the rest of the file is untouched
+  assert.deepEqual(after.mcpServers.git, before.mcpServers.git);
+  assert.deepEqual(after.mcpServers.crew.args.slice(-1), ["mcp"]);
+  assert.equal(after.mcpServers.crew.env.MULTI_CLAWD_LEAD, "main");
+
+  // an edited skill is put back
+  fs.writeFileSync(path.join(main, "skills", "multi-clawd", "SKILL.md"), "old");
+  assert.ok(doctor().problems.some((p) => /skill \(out of date\)/.test(p.message)));
+
+  // a config file it can't read is left alone
+  fs.writeFileSync(mainJson, "{ not json");
+  assert.throws(() => chat.install(chat.setups()[0]), /left alone/);
+  assert.equal(fs.readFileSync(mainJson, "utf8"), "{ not json");
+
+  fs.writeFileSync(mainJson, JSON.stringify(after));
+  for (const setup of chat.setups()) chat.uninstall(setup);
+  assert.ok(!fs.existsSync(path.join(main, "skills", "multi-clawd")));
+  assert.ok(fs.existsSync(path.join(main, "skills", "mine")));
+  assert.deepEqual(Object.keys(JSON.parse(fs.readFileSync(mainJson, "utf8")).mcpServers), ["git"]);
+});
+
+test("agents can't run crews of their own", async () => {
+  const { spawn } = await import("node:child_process");
+  const server = spawn(process.execPath, [path.join(here, "..", "bin", "multi-clawd.js"), "mcp"], {
+    env: { ...process.env, MULTI_CLAWD_AGENT: "1" },
+    stdio: ["pipe", "pipe", "inherit"],
+  });
+  const answer = new Promise((resolve) => {
+    let buffer = "";
+    server.stdout.on("data", (chunk) => {
+      buffer += chunk;
+      if (buffer.includes("\n")) resolve(JSON.parse(buffer.slice(0, buffer.indexOf("\n"))));
+    });
+  });
+  server.stdin.write(`${JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list", params: {} })}\n`);
+  try {
+    assert.deepEqual((await answer).result.tools, []);
+  } finally {
+    server.kill();
+  }
+  const agent = fs.readFileSync(path.join(here, "..", "src", "agent.js"), "utf8");
+  assert.match(agent, /"--disallowedTools", "mcp__crew"/);
 });

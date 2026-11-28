@@ -36,6 +36,16 @@ multi-clawd add work
 
 Sign in once in each app, and that's it. Your normal Claude is left exactly as it is.
 
+### Or from any chat: `/multi-clawd`
+
+Installing sets up a `/multi-clawd` command in Claude Code, in your normal setup and in every profile. In any chat inside a git repo, run it, or just say **"use my team"**, and that chat becomes the lead for the rest of the conversation:
+
+```
+> /multi-clawd split the settings page into tabs, one agent per tab
+```
+
+The first time, Claude asks whether it may use the crew tools. Choose to always allow them, and it won't ask again. `multi-clawd doctor --fix` puts the command back if it's ever missing or out of date, and `multi-clawd uninstall` removes it.
+
 ## One Claude leads, the rest are its crew
 
 Start a lead in your project, and it can hand pieces of the work to agents. They work in parallel, each on its own copy of the project, while the lead reviews and merges their work. With one account, the agents share its usage. With several, each agent can run on its own account and its own limit.
@@ -61,6 +71,7 @@ The lead gets a set of crew tools and instructions for using them well:
 - **Agents can't collide.** Every task gets its own git worktree and branch (`crew/<id>`), started from the lead's branch.
 - **The lead merges on its own,** but only after reviewing the diff and running the tests. It sends work back with `reply` when something's wrong.
 - **Usage limits hand off.** When an agent's account runs out, its work so far is committed and the task carries on with the next account that still has usage. Later tasks skip that account for a few hours.
+- **No crews inside crews.** Agents don't get the crew tools, so an agent can't start agents of its own.
 - **Tasks outlive the lead.** Each agent runs under its own small supervisor, so closing the lead's chat doesn't stop them. `multi-clawd crew` lists every task, and `multi-clawd watch <id>` follows one live.
 
 ## Pick an account, open it

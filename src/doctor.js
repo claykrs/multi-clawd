@@ -1,5 +1,6 @@
 // Find what drifted and, with --fix, repair what can be repaired safely.
 import fs from "node:fs";
+import * as chat from "./chat.js";
 import { codeDir, desktopDir, findDesktop, isWindows } from "./paths.js";
 import { codeAccount, mainAccount } from "./profiles.js";
 import * as registry from "./registry.js";
@@ -79,6 +80,12 @@ export function doctor({ fix = false } = {}) {
       report(name, `Terminal command${stale.length > 1 ? "s are" : " is"} missing or out of date`, () =>
         writeShims(name, profile, app),
       );
+    }
+  }
+  for (const setup of chat.setups()) {
+    const missing = chat.problems(setup);
+    if (missing.length) {
+      report(setup.lead === "main" ? null : setup.lead, `/multi-clawd in Claude Code needs setting up: ${missing.join(", ")}`, () => chat.install(setup));
     }
   }
   return { problems, fixed, desktop: app };

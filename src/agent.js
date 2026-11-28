@@ -58,9 +58,9 @@ const claudeCommand = () => process.env.MULTI_CLAWD_CLAUDE || "claude";
 
 function runClaude(task, account, prompt, resume) {
   return new Promise((resolve) => {
-    const args = ["-p", "--output-format", "stream-json", "--verbose", "--dangerously-skip-permissions"];
+    const args = ["-p", "--output-format", "stream-json", "--verbose", "--dangerously-skip-permissions", "--disallowedTools", "mcp__crew"];
     if (resume) args.push("--resume", resume);
-    const env = { ...process.env };
+    const env = { ...process.env, MULTI_CLAWD_AGENT: "1" };
     if (account === "main") delete env.CLAUDE_CONFIG_DIR;
     else env.CLAUDE_CONFIG_DIR = codeDir(account);
     // through a shell: on Windows `claude` is claude.cmd, and the command may carry its own arguments
