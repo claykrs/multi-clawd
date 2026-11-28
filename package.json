@@ -1,6 +1,6 @@
 {
   "name": "multi-clawd",
-  "version": "0.7.0",
+  "version": "0.8.0",
   "description": "Type /multi-clawd in any Claude Code chat and it leads a crew of agents working in parallel, on your other Claude accounts. Plus separate Claude Desktop and Claude Code accounts side by side.",
   "type": "module",
   "bin": {
@@ -9,11 +9,14 @@
   "files": [
     "bin",
     "src",
+    "plugin",
+    ".claude-plugin",
     "README.md",
     "LICENSE"
   ],
   "scripts": {
-    "test": "node --test test/multi-clawd.test.js"
+    "test": "node --test test/multi-clawd.test.js",
+    "prepublishOnly": "node scripts/build-plugin.mjs && npm test"
   },
   "engines": {
     "node": ">=20"

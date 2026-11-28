@@ -2,9 +2,18 @@
 // Claude Code starts it for the lead: `multi-clawd mcp`.
 import readline from "node:readline";
 import * as crew from "./crew.js";
-import { openTerminal } from "./repo.js";
+import { codeDir } from "./paths.js";
+import * as registry from "./registry.js";
+import { openTerminal, sameDir } from "./repo.js";
 
-const lead = () => process.env.MULTI_CLAWD_LEAD || "main";
+// who's leading: set by multi-clawd's own setup, or worked out from the
+// Claude Code config this server was started from (the plugin's case)
+const lead = () => {
+  if (process.env.MULTI_CLAWD_LEAD) return process.env.MULTI_CLAWD_LEAD;
+  const dir = process.env.CLAUDE_CONFIG_DIR;
+  if (!dir) return "main";
+  return Object.keys(registry.load().profiles).find((n) => sameDir(codeDir(n), dir)) || "main";
+};
 const repo = () => {
   const found = crew.repoAt(process.cwd());
   if (!found) throw new Error("The lead isn't inside a git repository; crew tasks need one.");
@@ -235,7 +244,7 @@ export function serve(input = process.stdin, output = process.stdout) {
 export const LEAD_PROMPT = `
 # You lead a crew
 
-You can hand work to agents with the crew tools (mcp__crew__*). An agent is a full Claude Code session, like the ones your own Agent tool starts, but it runs in parallel on another of the user's Claude accounts (or shares this one if there's only one), in its own git worktree and branch. So agents never touch your files or each other's, and they don't use up your account's usage.
+You can hand work to agents with the crew tools. An agent is a full Claude Code session, like the ones your own Agent tool starts, but it runs in parallel on another of the user's Claude accounts (or shares this one if there's only one), in its own git worktree and branch. So agents never touch your files or each other's, and they don't use up your account's usage.
 
 Use the crew for work that splits into parts that can run at the same time, or for a part big enough to hand off. Small things are faster to do yourself.
 

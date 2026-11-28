@@ -10,6 +10,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { codeDir } from "./paths.js";
 import { moveChat } from "./chats.js";
+import { finished, notify } from "./notify.js";
 import { commitLeftovers, logFile, pickAccount, readHandoff, readTask, writeTask } from "./crew.js";
 import { repoAt } from "./repo.js";
 
@@ -62,7 +63,7 @@ const claudeCommand = () => process.env.MULTI_CLAWD_CLAUDE || "claude";
 
 function runClaude(task, account, prompt, resume) {
   return new Promise((resolve) => {
-    const args = ["-p", "--output-format", "stream-json", "--verbose", "--dangerously-skip-permissions", "--disallowedTools", "mcp__crew"];
+    const args = ["-p", "--output-format", "stream-json", "--verbose", "--dangerously-skip-permissions", "--disallowedTools", "mcp__crew", "mcp__plugin_multi-clawd_crew"];
     if (resume) args.push("--resume", resume);
     if (task.agentType) args.push("--agent", task.agentType);
     if (task.model) args.push("--model", task.model);
@@ -185,7 +186,10 @@ export async function runAgent(dir) {
     task.result = turn.final ?? (turn.text.join("").trim().slice(-4000) || null);
     task.error = turn.spawnError || turn.error || (turn.code === 0 ? null : `agent exited with code ${turn.code}`);
     task.status = task.error ? "failed" : "done";
+    task.finishedAt = new Date().toISOString();
     writeTask(task);
+    const { title, body } = finished(task);
+    notify(title, body);
     return;
   }
 }

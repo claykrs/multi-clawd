@@ -1,14 +1,14 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="706" height="219" viewBox="0 0 706 219" role="img" aria-label="multi-clawd crew">
-  <rect width="706" height="219" rx="12" fill="#0d1117"/>
-  <rect x="0.5" y="0.5" width="705" height="218" rx="11.5" fill="none" stroke="#30363d"/>
+<svg xmlns="http://www.w3.org/2000/svg" width="748" height="219" viewBox="0 0 748 219" role="img" aria-label="multi-clawd crew">
+  <rect width="748" height="219" rx="12" fill="#0d1117"/>
+  <rect x="0.5" y="0.5" width="747" height="218" rx="11.5" fill="none" stroke="#30363d"/>
   <circle cx="22" cy="20" r="6" fill="#ff5f57"/><circle cx="42" cy="20" r="6" fill="#febc2e"/><circle cx="62" cy="20" r="6" fill="#28c840"/>
-  <text x="353" y="25" fill="#7d8590" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="13" text-anchor="middle">multi-clawd crew</text>
+  <text x="374" y="25" fill="#7d8590" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="13" text-anchor="middle">multi-clawd crew</text>
   <g font-family="Cascadia Mono, Consolas, SFMono-Regular, Menlo, monospace" font-size="14">
   <text x="24" y="62" xml:space="preserve"><tspan fill="#3fb950">❯</tspan><tspan fill="#e6edf3"> multi-clawd crew</tspan></text>
-  <text x="24" y="83" xml:space="preserve"><tspan fill="#7d8590">task</tspan><tspan fill="#e6edf3">        </tspan><tspan fill="#7d8590">agent</tspan><tspan fill="#e6edf3">    </tspan><tspan fill="#7d8590">state</tspan><tspan fill="#e6edf3">       </tspan><tspan fill="#7d8590">what</tspan></text>
-  <text x="24" y="104" xml:space="preserve"><tspan fill="#e6edf3">6itrxf2c1   </tspan><tspan fill="#2563eb">●</tspan><tspan fill="#e6edf3"> work   </tspan><tspan fill="#7d8590">merged</tspan><tspan fill="#e6edf3">      Tags: #words in a note, list #tag</tspan><tspan fill="#7d8590">  haiku</tspan></text>
-  <text x="24" y="125" xml:space="preserve"><tspan fill="#e6edf3">6itvb13d8   </tspan><tspan fill="#16a34a">●</tspan><tspan fill="#e6edf3"> alt    </tspan><tspan fill="#39c5cf">to review</tspan><tspan fill="#e6edf3">   notes export as a Markdown checklist</tspan><tspan fill="#7d8590">  haiku</tspan></text>
-  <text x="24" y="146" xml:space="preserve"><tspan fill="#e6edf3">6iw9wcc7f   </tspan><tspan fill="#2563eb">●</tspan><tspan fill="#e6edf3"> work   </tspan><tspan fill="#3fb950">running</tspan><tspan fill="#e6edf3">     Review the export branch</tspan><tspan fill="#7d8590">  reviewer · sonnet</tspan></text>
+  <text x="24" y="83" xml:space="preserve"><tspan fill="#7d8590">task</tspan><tspan fill="#e6edf3">        </tspan><tspan fill="#7d8590">agent</tspan><tspan fill="#e6edf3">    </tspan><tspan fill="#7d8590">state</tspan><tspan fill="#e6edf3">       </tspan><tspan fill="#7d8590">time</tspan><tspan fill="#e6edf3">   </tspan><tspan fill="#7d8590">what</tspan></text>
+  <text x="24" y="104" xml:space="preserve"><tspan fill="#e6edf3">prkdxc773   </tspan><tspan fill="#2563eb">●</tspan><tspan fill="#e6edf3"> work   </tspan><tspan fill="#7d8590">merged</tspan><tspan fill="#e6edf3">      </tspan><tspan fill="#7d8590">3s</tspan><tspan fill="#e6edf3">     Tags: #words in a note, list #tag</tspan><tspan fill="#7d8590">  haiku</tspan></text>
+  <text x="24" y="125" xml:space="preserve"><tspan fill="#e6edf3">prkhd73cd   </tspan><tspan fill="#16a34a">●</tspan><tspan fill="#e6edf3"> alt    </tspan><tspan fill="#39c5cf">to review</tspan><tspan fill="#e6edf3">   </tspan><tspan fill="#7d8590">3s</tspan><tspan fill="#e6edf3">     notes export as a Markdown checklist</tspan><tspan fill="#7d8590">  haiku</tspan></text>
+  <text x="24" y="146" xml:space="preserve"><tspan fill="#e6edf3">prn23932f   </tspan><tspan fill="#2563eb">●</tspan><tspan fill="#e6edf3"> work   </tspan><tspan fill="#3fb950">running</tspan><tspan fill="#e6edf3">     </tspan><tspan fill="#7d8590">2s</tspan><tspan fill="#e6edf3">     Review the export branch</tspan><tspan fill="#7d8590">  reviewer · sonnet</tspan></text>
   <text x="24" y="167" xml:space="preserve"></text>
   <text x="24" y="188" xml:space="preserve"><tspan fill="#7d8590">Handoff note from main:</tspan><tspan fill="#e6edf3"> Notes app: tags merged, export in review, search next.</tspan></text>
   </g>

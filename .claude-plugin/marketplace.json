@@ -1,0 +1,15 @@
+{
+  "name": "claykrs",
+  "description": "Claude Code plugins by claykrs.",
+  "owner": {
+    "name": "claykrs",
+    "url": "https://github.com/claykrs"
+  },
+  "plugins": [
+    {
+      "name": "multi-clawd",
+      "source": "./",
+      "description": "Type /multi-clawd in any Claude Code chat and it leads a crew of agents working in parallel."
+    }
+  ]
+}

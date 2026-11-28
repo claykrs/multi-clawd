@@ -115,6 +115,15 @@ async function main(argv) {
 
 const ok = (text) => console.log(`${c.green("✓")} ${text}`);
 const accountColor = (name) => registry.load().profiles[name]?.color || "#d97757";
+// 75000 -> "1m 15s"
+function duration(ms) {
+  if (!Number.isFinite(ms) || ms < 0) return "";
+  const s = Math.round(ms / 1000);
+  if (s < 60) return `${s}s`;
+  const m = Math.floor(s / 60);
+  if (m < 60) return `${m}m ${s % 60}s`;
+  return `${Math.floor(m / 60)}h ${m % 60}m`;
+}
 
 // keep /multi-clawd and the crew tools current in every Claude Code setup
 function setUpChats() {
@@ -408,10 +417,11 @@ function crewList() {
   const state = (s) => (s === "running" ? c.green(s) : s === "to review" ? c.cyan(s) : s === "merged" ? c.dim(s) : s === "failed" ? c.red(s) : c.yellow(s));
   console.log(
     table([
-      [c.dim("task"), c.dim("agent"), c.dim("state"), c.dim("what")],
+      [c.dim("task"), c.dim("agent"), c.dim("state"), c.dim("time"), c.dim("what")],
       ...tasks.map((t) => {
         const kind = [t.agentType, t.model].filter(Boolean).join(" · ");
-        return [t.id, `${hex(color(t.account))("●")} ${t.account}`, state(t.status === "done" ? "to review" : t.status), t.title.slice(0, 60) + (kind ? c.dim(`  ${kind}`) : "") + (t.notes.length ? c.dim(` (${t.notes.at(-1)})`) : "")];
+        const end = t.status === "running" ? Date.now() : Date.parse(t.finishedAt || t.turns.at(-1)?.at || t.updatedAt);
+        return [t.id, `${hex(color(t.account))("●")} ${t.account}`, state(t.status === "done" ? "to review" : t.status), c.dim(duration(end - Date.parse(t.createdAt))), t.title.slice(0, 60) + (kind ? c.dim(`  ${kind}`) : "") + (t.notes.length ? c.dim(` (${t.notes.at(-1)})`) : "")];
       }),
     ]),
   );

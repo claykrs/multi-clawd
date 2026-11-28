@@ -32,6 +32,14 @@ curl -fsSL https://raw.githubusercontent.com/claykrs/multi-clawd/main/install.sh
 
 Already have Node.js 20 or newer? `npm install -g github:claykrs/multi-clawd` does the same. The Windows installer offers to install Node.js for you if it's missing.
 
+**Only want the crew?** Install the Claude Code plugin from inside Claude Code; it needs Node.js but nothing else:
+
+```
+/plugin install multi-clawd --marketplace claykrs/multi-clawd
+```
+
+The plugin gives you `/multi-clawd` and the crew tools, with agents on your own account. Install the program as well to add more accounts.
+
 ## Use it
 
 In any Claude Code chat inside a git repo (the terminal or the desktop app's Code tab), run:
@@ -56,7 +64,7 @@ Each agent is a full Claude Code session, the same as the agents Claude Code sta
 - **Everyone knows the plan.** The lead keeps a short **handoff note** (the goal, decisions, what's next). Every agent gets it with its task, and a new chat, or another account after a limit, picks up where the last lead stopped. Agents keep running if you close the chat.
 - **Ready to run.** Files git ignores but agents need, like `.env`, come along if the project lists them in `.worktreeinclude` (the same file Claude Code's own worktrees use).
 
-`multi-clawd crew` lists every task, `multi-clawd watch <id>` follows one live, and `multi-clawd clean` removes finished agents' worktrees and branches.
+You get a desktop notification when an agent finishes, so you can leave the crew working and come back when there's something to review (`MULTI_CLAWD_NOTIFY=0` turns them off). `multi-clawd crew` lists every task and how long it took, `multi-clawd watch <id>` follows one live, and `multi-clawd clean` removes finished agents' worktrees and branches.
 
 <p align="center"><img src="docs/crew.svg" alt="multi-clawd crew: one task merged, one waiting for review, one running, and the lead's handoff note"></p>
 

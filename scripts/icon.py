@@ -49,5 +49,39 @@ svg = f'''<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewB
   </g>
 </svg>
 '''
-Path(__file__).resolve().parent.parent.joinpath("docs", "icon.svg").write_text(svg, encoding="utf8")
+root = Path(__file__).resolve().parent.parent
+root.joinpath("docs", "icon.svg").write_text(svg, encoding="utf8")
 print("wrote docs/icon.svg")
+
+# the same icon as a 1024 px PNG, for the Claude Code plugin listing
+try:
+    from PIL import Image, ImageDraw
+except ImportError:
+    print("Pillow isn't installed; skipped .claude-plugin/icon.png")
+else:
+    S = 1024
+    k = S / 128
+    big = 4  # draw larger, then shrink, for smooth edges
+    W = S * big
+
+    def gradient(top, bottom):
+        img = Image.new("RGBA", (W, W))
+        d = ImageDraw.Draw(img)
+        for y in range(W):
+            t = y / (W - 1)
+            d.line([(0, y), (W, y)], fill=tuple(round(a + (b - a) * t) for a, b in zip(top, bottom)) + (255,))
+        return img
+
+    hexrgb = lambda h: tuple(int(h[i:i + 2], 16) for i in (1, 3, 5))
+    out = Image.new("RGBA", (W, W), (0, 0, 0, 0))
+    tile = Image.new("L", (W, W), 0)
+    ImageDraw.Draw(tile).rounded_rectangle([0, 0, W - 1, W - 1], radius=round(28 * k * big), fill=255)
+    out.paste(gradient(hexrgb("#232327"), hexrgb("#141417")), (0, 0), tile)
+    claws = Image.new("L", (W, W), 0)
+    draw = ImageDraw.Draw(claws)
+    for d in marks:
+        pts = [tuple(float(v) * k * big for v in p.split()) for p in d[1:-2].split(" L")]
+        draw.polygon(pts, fill=255)
+    out.paste(gradient(hexrgb("#F29A74"), hexrgb("#CF5F38")), (0, 0), claws)
+    out.resize((S, S), Image.LANCZOS).save(root / ".claude-plugin" / "icon.png")
+    print("wrote .claude-plugin/icon.png")

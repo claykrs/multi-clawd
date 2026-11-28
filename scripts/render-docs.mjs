@@ -39,6 +39,7 @@ const env = {
   MULTI_CLAWD_DESKTOP_MAIN_DATA: desktopData,
   MULTI_CLAWD_NO_PATH: "1",
   MULTI_CLAWD_NO_SHORTCUTS: "1",
+  MULTI_CLAWD_NOTIFY: "0",
 };
 const cli = (...args) =>
   execFileSync(process.execPath, [path.join(root, "bin", "multi-clawd.js"), ...args], { env, encoding: "utf8" });
@@ -91,6 +92,7 @@ g(project, "commit", "-q", "-m", "start");
 signIn("alt", "you@other.dev");
 process.env.MULTI_CLAWD_CLAUDE = env.MULTI_CLAWD_CLAUDE = `"${process.execPath}" "${path.join(root, "test", "fakes", "claude.js")}"`;
 process.env.MULTI_CLAWD_ASSUME_SIGNED_IN = env.MULTI_CLAWD_ASSUME_SIGNED_IN = "1";
+process.env.MULTI_CLAWD_NOTIFY = "0"; // stand-in agents: no notifications on your screen
 process.env.MULTI_CLAWD_MAIN_CODE_DIR = env.MULTI_CLAWD_MAIN_CODE_DIR;
 const crew = await import("../src/crew.js");
 const repo = crew.repoAt(project);

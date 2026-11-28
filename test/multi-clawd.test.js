@@ -305,6 +305,7 @@ const fakeClaude = path.join(here, "fakes", "claude.js");
 function crewSetup() {
   process.env.MULTI_CLAWD_CLAUDE = `"${process.execPath}" "${fakeClaude}"`;
   process.env.MULTI_CLAWD_ASSUME_SIGNED_IN = "1";
+  process.env.MULTI_CLAWD_NOTIFY = "0";
 }
 
 test("agents work in parallel, each in its own worktree, and their leftovers get committed", async () => {
@@ -766,4 +767,28 @@ test("an agent that hits a limit continues the same conversation on the next acc
   } finally {
     delete process.env.FAKE_LIMITED;
   }
+});
+
+test("the Claude Code plugin's skill and version match the program's", async () => {
+  const chat = await import("../src/chat.js");
+  const root = path.join(here, "..");
+  const skill = fs.readFileSync(path.join(root, "plugin", "skills", "multi-clawd", "SKILL.md"), "utf8");
+  assert.equal(skill, chat.skillText({ prefix: chat.PLUGIN_PREFIX, plugin: true }), "run: node scripts/build-plugin.mjs");
+  const plugin = JSON.parse(fs.readFileSync(path.join(root, ".claude-plugin", "plugin.json"), "utf8"));
+  assert.equal(plugin.version, JSON.parse(fs.readFileSync(path.join(root, "package.json"), "utf8")).version);
+  assert.match(plugin.mcpServers.crew.args[0], /CLAUDE_PLUGIN_ROOT.*bin\/multi-clawd\.js/);
+});
+
+test("with the plugin installed, the program removes its own duplicate /multi-clawd", async () => {
+  const { doctor } = await load();
+  const chat = await import("../src/chat.js");
+  doctor({ fix: true });
+  assert.ok(fs.existsSync(path.join(main, "skills", "multi-clawd")));
+  fs.writeFileSync(path.join(main, "plugins", "installed_plugins.json"), JSON.stringify({ version: 2, plugins: { "multi-clawd@claykrs": [{}] } }));
+  assert.ok(doctor().problems.some((p) => /duplicate of the plugin/.test(p.message)));
+  doctor({ fix: true });
+  assert.ok(!fs.existsSync(path.join(main, "skills", "multi-clawd")));
+  assert.equal(JSON.parse(fs.readFileSync(process.env.MULTI_CLAWD_MAIN_CODE_JSON, "utf8")).mcpServers.crew, undefined);
+  assert.ok(!doctor().problems.some((p) => /multi-clawd/.test(p.message)));
+  assert.equal(chat.pluginInstalled(chat.setups()[0]), true);
 });
