@@ -322,6 +322,7 @@ function crewSetup() {
   process.env.MULTI_CLAWD_CLAUDE = `"${process.execPath}" "${fakeClaude}"`;
   process.env.MULTI_CLAWD_ASSUME_SIGNED_IN = "1";
   process.env.MULTI_CLAWD_NOTIFY = "0";
+  process.env.MULTI_CLAWD_NO_TERMINAL = "1";
 }
 
 test("agents work in parallel, each in its own worktree, and their leftovers get committed", async () => {

@@ -10,7 +10,8 @@ import path from "node:path";
 import { isMac, isWindows } from "./paths.js";
 
 export function git(cwd, ...args) {
-  return execFileSync("git", args, { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }).trim();
+  // windowsHide: a crew supervisor has no console, so git would get a new, visible one
+  return execFileSync("git", args, { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], windowsHide: true }).trim();
 }
 
 export function tryGit(cwd, ...args) {
@@ -91,6 +92,7 @@ export function recordSession(repo, profile, dir, pid = process.pid) {
 // Opens `command` in a new terminal tab or window titled `title`, in `dir`.
 // Returns false when it can't, so the caller prints the command instead.
 export function openTerminal(title, dir, command) {
+  if (process.env.MULTI_CLAWD_NO_TERMINAL === "1") return false;
   try {
     if (isWindows) {
       // the command goes in a small .cmd file: quotes inside spawn arguments
@@ -119,7 +121,7 @@ export function openTerminal(title, dir, command) {
 
 function tryWhere(exe) {
   try {
-    return execFileSync("where", [exe], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).split(/\r?\n/)[0] || null;
+    return execFileSync("where", [exe], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], windowsHide: true }).split(/\r?\n/)[0] || null;
   } catch {
     return null;
   }

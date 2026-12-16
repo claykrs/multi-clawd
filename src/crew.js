@@ -6,7 +6,7 @@
 // Claude Code headless, records what it does, hands the task to another account
 // when one runs out of usage, and commits whatever is left when it finishes.
 // Tasks live in the repo's .git folder, so they outlive the lead's session.
-import { spawn } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
@@ -272,7 +272,8 @@ export function stop(repo, id) {
   for (const pid of [task.claudePid, task.agentPid]) {
     if (!pid || !alive(pid)) continue;
     try {
-      if (process.platform === "win32") spawn("taskkill", ["/PID", String(pid), "/T", "/F"], { stdio: "ignore" });
+      // sync: the caller may remove the worktree next, and Windows won't while a process still has it open
+      if (process.platform === "win32") spawnSync("taskkill", ["/PID", String(pid), "/T", "/F"], { stdio: "ignore", windowsHide: true });
       else process.kill(-pid, "SIGTERM");
     } catch {
       try {
