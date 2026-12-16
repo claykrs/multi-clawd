@@ -28,6 +28,23 @@ You are an agent working under a lead agent, in your own git worktree on your ow
 const LIMIT = /(usage|rate|weekly|5-hour|session) limit|limit (reached|exceeded)|out of (usage|extra usage|credits)|resets? (at|in) /i;
 export const looksLikeLimit = (text) => LIMIT.test(text || "");
 
+// When every account is at its limit: check again this often, for at most this long.
+const LIMIT_WAIT_MS = Number(process.env.MULTI_CLAWD_LIMIT_WAIT_MS) || 15 * 60 * 1000;
+const MAX_LIMIT_WAIT_MS = 12 * 60 * 60 * 1000;
+
+// true if the lead asked the task to stop while it slept
+async function sleepUnlessStopped(dir, ms) {
+  const stopFile = path.join(dir, "stop");
+  for (const end = Date.now() + ms; Date.now() < end; ) {
+    if (fs.existsSync(stopFile)) {
+      fs.rmSync(stopFile, { force: true });
+      return true;
+    }
+    await new Promise((r) => setTimeout(r, Math.min(1000, end - Date.now())));
+  }
+  return false;
+}
+
 // One line of Claude Code's stream-json output, as { sessionId?, text?, tool?, final?, error? }.
 export function parseLine(line) {
   let event;
@@ -153,16 +170,42 @@ export async function runAgent(dir) {
       task.limits.push({ account: task.account, at: new Date().toISOString() });
       writeTask(task);
       let next;
+      let waitedNow = false;
       try {
         next = pickAccount(repo, {});
       } catch (error) {
-        task.status = "failed";
-        task.error = error.message;
+        // every account is out: wait for a reset instead of giving up, then
+        // retry the account whose limit hit longest ago
+        const waited = (task.waitedMs || 0) + LIMIT_WAIT_MS;
+        if (!/usage limit/.test(error.message) || waited > MAX_LIMIT_WAIT_MS) {
+          task.status = "failed";
+          task.error = error.message;
+          writeTask(task);
+          return;
+        }
+        commitLeftovers(task.worktree, `crew: work in progress (${task.account} hit its usage limit)`);
+        task.waitingUntil = new Date(Date.now() + LIMIT_WAIT_MS).toISOString();
+        task.waitedMs = waited;
         writeTask(task);
-        return;
+        if (await sleepUnlessStopped(dir, LIMIT_WAIT_MS)) {
+          task = { ...readTask(dir), status: "stopped" };
+          writeTask(task);
+          return;
+        }
+        task = { ...readTask(dir), waitingUntil: null };
+        waitedNow = true;
+        const last = (a) => Math.max(0, ...task.limits.filter((l) => l.account === a).map((l) => Date.parse(l.at)));
+        next = [...new Set(task.limits.map((l) => l.account))].sort((a, b) => last(a) - last(b))[0];
       }
       commitLeftovers(task.worktree, `crew: work in progress (${task.account} hit its usage limit)`);
-      task.notes.push(`${task.account} hit its usage limit; continued on ${next}`);
+      if (waitedNow) task.notes.push(`every account hit its usage limit; waited, then continued on ${next}`);
+      if (next === task.account) {
+        writeTask(task);
+        prompt = "Your usage limit has reset. Carry on with the task where you left off.";
+        resume = task.sessionId;
+        continue;
+      }
+      if (!waitedNow) task.notes.push(`${task.account} hit its usage limit; continued on ${next}`);
       task.account = next;
       writeTask(task);
       // carry the conversation over to the next account, the way `move` does,

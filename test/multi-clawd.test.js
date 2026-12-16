@@ -783,6 +783,34 @@ test("agents get the lead's notes, and the ignored files .worktreeinclude lists"
   assert.match(tasks[0].result, /Read the lead's notes/);
 });
 
+test("when every account is at its limit, the task waits for a reset instead of failing", async () => {
+  crewSetup();
+  const limitFile = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "mc-limit-")), "limited.txt");
+  fs.writeFileSync(limitFile, "main,alt");
+  process.env.FAKE_LIMITED_FILE = limitFile;
+  process.env.MULTI_CLAWD_LIMIT_WAIT_MS = "300";
+  try {
+    const { profiles } = await load();
+    const crew = await import("../src/crew.js");
+    profiles.add("alt");
+    const repo = crew.repoAt(makeRepo());
+    const task = crew.launch(crew.createTask(repo, { prompt: "night work", account: "alt" }));
+    const deadline = Date.now() + 20000;
+    while (!crew.getTask(repo, task.id).waitingUntil) {
+      assert.ok(Date.now() < deadline, "task never started waiting");
+      await new Promise((r) => setTimeout(r, 100));
+    }
+    assert.equal(crew.getTask(repo, task.id).status, "running");
+    fs.writeFileSync(limitFile, ""); // the reset
+    const { tasks } = await crew.wait(repo, [task.id], { timeoutMs: 30000, pollMs: 200 });
+    assert.equal(tasks[0].status, "done", tasks[0].error);
+    assert.match(tasks[0].notes.join(" "), /every account hit its usage limit; waited, then continued on/);
+  } finally {
+    delete process.env.FAKE_LIMITED_FILE;
+    delete process.env.MULTI_CLAWD_LIMIT_WAIT_MS;
+  }
+});
+
 test("an agent that hits a limit continues the same conversation on the next account", async () => {
   crewSetup();
   process.env.FAKE_LIMITED = "alt";

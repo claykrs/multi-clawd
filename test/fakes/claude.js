@@ -1,6 +1,7 @@
 // A stand-in for `claude -p --output-format stream-json` in tests.
 // It writes a file named after the account and the task, then reports.
 //   FAKE_LIMITED=alt,work   those accounts answer with a usage-limit error
+//   FAKE_LIMITED_FILE=path  same, read from that file on each run (tests change it mid-task)
 //   FAKE_DELAY_MS=5000      take that long
 import fs from "node:fs";
 import path from "node:path";
@@ -34,7 +35,11 @@ process.stdin.on("end", async () => {
   fs.mkdirSync(chats, { recursive: true });
   fs.appendFileSync(path.join(chats, `${session}.jsonl`), "{}\n");
   say({ type: "system", subtype: "init", session_id: session });
-  if ((process.env.FAKE_LIMITED || "").split(",").includes(account)) {
+  let limited = process.env.FAKE_LIMITED || "";
+  try {
+    limited += "," + fs.readFileSync(process.env.FAKE_LIMITED_FILE, "utf8");
+  } catch {}
+  if (limited.split(",").map((s) => s.trim()).includes(account)) {
     say({ type: "result", is_error: true, result: "Claude AI usage limit reached|1764200000", session_id: session });
     process.exit(1);
   }
