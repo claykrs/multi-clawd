@@ -253,13 +253,23 @@ function badge() {
   const dir = process.env.CLAUDE_CONFIG_DIR;
   const name = dir ? Object.keys(registry.load().profiles).find((n) => sameDir(codeDir(n), dir)) || path.basename(dir) : "main";
   let cwd = process.cwd();
+  let usage = "", model = "";
   try {
     const session = JSON.parse(fs.readFileSync(0, "utf8"));
     cwd = session.workspace?.current_dir || session.cwd || cwd;
+    // The hub (localhost:31337) shows these as usage percentages.
+    const pct = (n) => (n == null ? null : (n >= 90 ? c.red : n >= 70 ? c.yellow : c.green)(`${Math.round(n)}%`));
+    const u = [session.rate_limits?.five_hour?.used_percentage, session.rate_limits?.seven_day?.used_percentage].map(pct);
+    if (u[0]) usage = u[1] ? `${u[0]}/${u[1]}` : u[0];
+    model = session.model?.display_name || "";
+    if (session.rate_limits) {
+      const cache = path.join(process.env.LOCALAPPDATA || path.join(process.env.USERPROFILE || "", "AppData", "Local"), "multi-clawd", "cache");
+      fs.mkdirSync(cache, { recursive: true });
+      fs.writeFileSync(path.join(cache, `usage-${name}.json`), JSON.stringify(session.rate_limits));
+    }
   } catch {}
-  const parts = [`${hex(accountColor(name))("●")} ${c.bold(name)}`];
-  const email = name === "main" ? profiles.mainAccount() : profiles.codeAccount(dir).email;
-  if (email) parts[0] += c.dim(` ${email}`);
+  const parts = [`${hex(accountColor(name))("●")} ${c.bold(name)}${usage && " " + usage}`];
+  if (model) parts.push(c.dim(model));
   const repo = repos.repoAt(cwd);
   if (repo) {
     const tasks = crew.listTasks(repo);
