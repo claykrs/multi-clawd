@@ -45,6 +45,15 @@ export function resetTime(text, now = Date.now()) {
 const LIMIT_WAIT_MS = Number(process.env.MULTI_CLAWD_LIMIT_WAIT_MS) || 15 * 60 * 1000;
 const MAX_LIMIT_WAIT_MS = 12 * 60 * 60 * 1000;
 
+// an account with usage left by the crew's records, or null
+function freeAccount(repo) {
+  try {
+    return pickAccount(repo, {});
+  } catch {
+    return null;
+  }
+}
+
 // true if the lead asked the task to stop while it slept
 async function sleepUnlessStopped(dir, ms) {
   const stopFile = path.join(dir, "stop");
@@ -212,11 +221,11 @@ export async function runAgent(dir) {
             writeTask(task);
             return;
           }
-        } while (names.every((a) => resetAt(a) > Date.now()) && task.waitedMs <= MAX_LIMIT_WAIT_MS);
+        } while (!freeAccount(repo) && names.every((a) => resetAt(a) > Date.now()) && task.waitedMs <= MAX_LIMIT_WAIT_MS);
         task = { ...readTask(dir), waitingUntil: null };
         waitedNow = true;
-        // the account whose limit lifted first; unknown resets count as lifted after the poll
-        next = names.sort((a, b) => resetAt(a) - resetAt(b))[0];
+        // an account that's free now (maybe one this task never tried), else the one whose limit lifted first
+        next = freeAccount(repo) || names.sort((a, b) => resetAt(a) - resetAt(b))[0];
       }
       commitLeftovers(task.worktree, `crew: work in progress (${task.account} hit its usage limit)`);
       if (waitedNow) task.notes.push(`every account hit its usage limit; waited, then continued on ${next}`);
