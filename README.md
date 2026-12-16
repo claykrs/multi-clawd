@@ -94,6 +94,10 @@ multi-clawd add work
 
 <p align="center"><img src="docs/list.svg" alt="multi-clawd list"></p>
 
+## One Claude
+
+`multi-clawd one on` makes `claude` itself start Claude Code on whichever account has the most usage left (lowest 5-hour %, then lowest weekly %, skipping accounts at their limit). When the session hits its usage limit, it ends and carries on in the same terminal on the other account (`--resume` of the same conversation), or counts down to the first reset when every account is out. Name accounts with `multi-clawd label main john` to get `claude-john`, which starts on that account. Inside a Claude Code session, `claude` stays on that session's account. `multi-clawd one off` puts plain `claude` back.
+
 ## `doctor` catches the mix-ups
 
 `multi-clawd doctor` checks for shortcuts and commands pointing at an old Claude, the commands folder dropping off your `PATH`, `/multi-clawd` going missing, **a profile signed in to the same account as another** (the usual "why am I on the wrong account?"), and profiles not signed in yet. `--fix` repairs what it safely can.
@@ -115,6 +119,8 @@ multi-clawd add work
 | `multi-clawd list` | Every account and who it's signed in as |
 | `multi-clawd open <name>` | Claude Desktop as that account |
 | `multi-clawd run <name> [args]` | Claude Code as that account (same as `claude-<name>`) |
+| `multi-clawd one on\|off` | `claude` = Claude Code on the account with the most usage left, moving at a limit |
+| `multi-clawd label <account> <name>` | call an account `<name>`, with a `claude-<name>` command |
 | `multi-clawd move <name>` | Continue this folder's latest chat on another account (`--from <name>`) |
 | `multi-clawd doctor [--fix]` | Find and repair what drifted |
 | `multi-clawd remove <name>` | Delete a profile (`--keep-data` keeps its files) |

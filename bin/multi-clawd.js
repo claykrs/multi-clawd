@@ -9,7 +9,8 @@ import { doctor } from "../src/doctor.js";
 import { appHome, binDir, codeDir, desktopDir, findDesktop, isMac, isWindows } from "../src/paths.js";
 import * as profiles from "../src/profiles.js";
 import * as registry from "../src/registry.js";
-import { removeFromPath, removeShims, shimNames } from "../src/shims.js";
+import { addToPath, removeFromPath, removeShims, shimNames, writeOneShims } from "../src/shims.js";
+import * as one from "../src/one.js";
 import { c, hex, pick, table } from "../src/ui.js";
 import * as repos from "../src/repo.js";
 const { sameDir } = repos;
@@ -35,6 +36,9 @@ ${c.bold("Accounts")}
   multi-clawd list             every account and who it's signed in as
   multi-clawd open ${c.cyan("<name>")}      start Claude Desktop as that profile
   multi-clawd run ${c.cyan("<name>")} ...   start Claude Code as that profile (same as claude-<name>)
+  multi-clawd claude ...       start Claude Code on the account with the most usage left
+  multi-clawd one on|off       make ${c.cyan("claude")} do that, and move a session to another account at its limit
+  multi-clawd label ${c.cyan("<account> <name>")}  call an account by another name, with a claude-<name> command
   multi-clawd move ${c.cyan("<name>")}      continue this folder's latest chat on another account
       --from ${c.cyan("<name>")}             the account the chat is on now (default: main)
 
@@ -63,7 +67,9 @@ async function main(argv) {
     if (moved) ok(`Moved your profiles from ${moved.old} to ${moved.now} and rebuilt their commands and shortcuts.
 `);
   }
-  if (!["mcp", "_agent", "uninstall", "doctor", "badge"].includes(command) && !process.env.MULTI_CLAWD_NO_CHAT_SETUP) setUpChats();
+  // (`claude -p` output stays clean)
+  const quiet = command === "claude" && !process.stdout.isTTY;
+  if (!["mcp", "_agent", "uninstall", "doctor", "badge"].includes(command) && !quiet && !process.env.MULTI_CLAWD_NO_CHAT_SETUP) setUpChats();
   switch (command) {
     case undefined:
       return process.stdin.isTTY && process.stdout.isTTY ? picker() : console.log(HELP);
@@ -78,6 +84,12 @@ async function main(argv) {
       return open(positional[0]);
     case "run":
       return run(rest[0], rest.slice(1));
+    case "claude":
+      return startClaude(null, rest);
+    case "one":
+      return oneSwitch(positional[0]);
+    case "label":
+      return label(positional[0], positional[1]);
     case "goal":
       return goal(rest);
     case "move":
@@ -202,9 +214,8 @@ async function login(name) {
   console.log(c.dim(`  Sign in with the account ${name} should use${main ? `, not ${main}` : ""}. If your browser is already`));
   console.log(c.dim("  signed in to Claude as that one, sign out there first or open the link in a private window.\n"));
   const env = { ...process.env, CLAUDE_CONFIG_DIR: codeDir(name) };
-  const claude = process.env.MULTI_CLAWD_CLAUDE || "claude";
   const code = await new Promise((resolve) => {
-    const child = spawn(`${claude} auth login`, { env, stdio: "inherit", shell: true });
+    const child = spawn(one.claudeLine(["auth", "login"]), { env, stdio: "inherit", shell: true });
     child.on("exit", (c) => resolve(c ?? 1));
     child.on("error", () => resolve(1));
   });
@@ -268,7 +279,7 @@ function badge() {
       fs.writeFileSync(path.join(cache, `usage-${name}.json`), JSON.stringify(session.rate_limits));
     }
   } catch {}
-  const parts = [`${hex(accountColor(name))("●")} ${c.bold(name)}${usage && " " + usage}`];
+  const parts = [`${hex(accountColor(name))("●")} ${c.bold(one.labelOf(name))}${usage && " " + usage}`];
   if (model) parts.push(c.dim(model));
   const repo = repos.repoAt(cwd);
   if (repo) {
@@ -305,51 +316,62 @@ function open(name) {
   ok(`Opened Claude Desktop${name ? ` as ${c.bold(name)}` : ""}.`);
 }
 
-// name null or "main" = your normal Claude Code
-async function run(name, args) {
-  if (name === "main") name = null;
-  const env = { ...process.env };
-  if (name) {
-    const profile = needProfile(name);
-    if (!profile.code) throw new Error(`Profile "${name}" has no Claude Code part.`);
-    env.CLAUDE_CONFIG_DIR = codeDir(name);
-  } else {
-    delete env.CLAUDE_CONFIG_DIR;
-  }
+// name null or "main" = your normal Claude Code; an account's label works too
+function run(name, args) {
+  const account = name ? one.accountNamed(name) : "main";
+  if (!account) needProfile(name);
+  if (account !== "main" && !needProfile(account).code) throw new Error(`Profile "${account}" has no Claude Code part.`);
+  return startClaude(account, args);
+}
 
+// Claude Code in this terminal through one Claude (see one.js): on `forced`,
+// or (null) on the account with the most usage left
+async function startClaude(forced, args) {
   // two accounts in one folder edit the same files: say so
-  const cwd = process.cwd();
+  const repo = repos.repoAt(process.cwd());
   let forget = null;
-  const repo = repos.repoAt(cwd);
-  if (repo) {
-    const who = name || "main";
-    const others = repos.othersHere(repo, repo.top, who);
-    if (others.length) {
-      const names = [...new Set(others.map((s) => s.profile))].join(" and ");
-      console.log(`${c.yellow("!")} ${c.bold(names)} ${others.length > 1 ? "are" : "is"} already working in this folder.`);
-      console.log(c.dim("  Two sessions here edit the same files. To work in parallel, run /multi-clawd in one of them and let it hand out tasks.\n"));
+  const before = (account) => {
+    if (repo && !forget) {
+      const others = repos.othersHere(repo, repo.top, account);
+      if (others.length) {
+        const names = [...new Set(others.map((s) => s.profile))].join(" and ");
+        console.log(`${c.yellow("!")} ${c.bold(names)} ${others.length > 1 ? "are" : "is"} already working in this folder.`);
+        console.log(c.dim("  Two sessions here edit the same files. To work in parallel, run /multi-clawd in one of them and let it hand out tasks.\n"));
+      }
+      forget = repos.recordSession(repo, account, repo.top);
     }
-    forget = repos.recordSession(repo, who, repo.top);
-  }
-  profiles.autoSync(name);
+    profiles.autoSync(account === "main" ? null : account);
+  };
+  const code = await one.launch({ forced, args, before });
+  forget?.();
+  process.exit(code);
+}
 
-  // on Windows `claude` may be claude.cmd, which needs a shell
-  const quote = (a) => (/^[\w@%+=:,./\\-]+$/.test(a) ? a : `"${a.replace(/"/g, '\\"')}"`);
-  const child = isWindows
-    ? spawn(["claude", ...args.map(quote)].join(" "), { cwd, env, stdio: "inherit", shell: true })
-    : spawn("claude", args, { cwd, env, stdio: "inherit" });
-  // Ctrl+C belongs to Claude Code; this process just waits for it
-  process.on("SIGINT", () => {});
-  child.on("exit", (code) => {
-    forget?.();
-    process.exit(code ?? 1);
-  });
-  child.on("error", (error) => {
-    forget?.();
-    console.error(`Couldn't start claude: ${error.message}. Is Claude Code installed?`);
-    process.exit(1);
-  });
-  return new Promise(() => {});
+// multi-clawd one on|off: whether `claude` is one Claude
+function oneSwitch(state) {
+  if (state !== "on" && state !== "off") throw new Error("multi-clawd one on, or multi-clawd one off");
+  const reg = registry.load();
+  reg.one = state === "on";
+  registry.save(reg);
+  writeOneShims();
+  if (state === "off") return ok(`${c.cyan("claude")} is plain Claude Code again.`);
+  const moved = addToPath({ first: true });
+  ok(`${c.cyan("claude")} now starts on the account with the most usage left (real Claude Code: ${one.realClaude().file || one.realClaude().line}).`);
+  if (moved) console.log(`${c.yellow("!")} Put ${binDir()} first in your PATH. Open a new terminal to use it.`);
+}
+
+// multi-clawd label <account> <name>: call main "john", with a claude-john command
+function label(account, name) {
+  if (!account || !name) throw new Error("For example: multi-clawd label main john");
+  const reg = registry.load();
+  if (account !== "main" && !needProfile(account).code) throw new Error(`Profile "${account}" has no Claude Code part.`);
+  if (!/^[a-z0-9][a-z0-9-]{0,23}$/.test(name)) throw new Error(`"${name}" isn't a valid name. Use lowercase letters, digits and dashes.`);
+  const taken = Object.entries(reg.labels || {}).find(([a, l]) => l === name && a !== account);
+  if (taken || (name !== account && (reg.profiles[name] || name === "main"))) throw new Error(`"${name}" is already an account's name.`);
+  reg.labels = { ...reg.labels, [account]: name };
+  registry.save(reg);
+  writeOneShims();
+  ok(`${account} is ${c.bold(name)}: ${c.cyan(`claude-${name}`)} starts Claude Code as it.`);
 }
 
 function needRepo() {
@@ -393,8 +415,7 @@ async function goal(rest) {
   fs.writeFileSync(promptFile, LEAD_PROMPT);
   const q = (a) => (/^[\w@%+=:,./\\-]+$/.test(a) ? a : `"${a.replace(/"/g, '\\"')}"`);
   const args = ["--append-system-prompt-file", promptFile, "--allowedTools", "mcp__crew", "-p", "--output-format", "stream-json", "--verbose", "--dangerously-skip-permissions"];
-  const claude = process.env.MULTI_CLAWD_CLAUDE || "claude";
-  const child = spawn([claude, ...args.map(q)].join(" "), { cwd: repo.top, env, stdio: ["pipe", "pipe", "inherit"], shell: true });
+  const child = spawn(one.claudeLine(args.map(q)), { cwd: repo.top, env, stdio: ["pipe", "pipe", "inherit"], shell: true });
   child.stdin.end(text + GOAL_RULES);
   let buffer = "";
   let final = null;

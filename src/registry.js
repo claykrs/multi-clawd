@@ -17,7 +17,7 @@ export function load() {
     throw error;
   }
   const data = JSON.parse(text);
-  return { profiles: data.profiles || {} };
+  return { ...data, profiles: data.profiles || {} };
 }
 
 export function save(registry) {

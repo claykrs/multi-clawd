@@ -11,6 +11,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { binDir, desktopDir, isMac, isWindows } from "./paths.js";
 import { powershell } from "./powershell.js";
+import * as registry from "./registry.js";
 
 const CLI = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "bin", "multi-clawd.js");
 
@@ -83,6 +84,51 @@ export function staleShims(name, profile, desktop) {
     .map(([file]) => file);
 }
 
+// One Claude: `claude` itself (when profiles.json says "one": true) and
+// claude-<label> for each account you named (its "labels"), all through
+// multi-clawd. Marked "multi-clawd one:" so they can be told apart.
+export function oneShimFiles() {
+  const reg = registry.load();
+  const files = {};
+  const bin = binDir();
+  const add = (command, cliArgs, note) => {
+    if (isWindows) {
+      files[path.join(bin, `${command}.cmd`)] = `@echo off\r\nrem multi-clawd one: ${note}\r\n"${cmdSafe(process.execPath)}" "${cmdSafe(CLI)}" ${cliArgs} %*\r\n`;
+    }
+    files[path.join(bin, command)] = `#!/bin/sh\n# multi-clawd one: ${note}\nexec ${sh(process.execPath)} ${sh(CLI)} ${cliArgs} "$@"\n`;
+  };
+  if (reg.one) add("claude", "claude", "Claude Code on whichever account has usage left");
+  for (const [account, label] of Object.entries(reg.labels || {})) {
+    if (label !== account) add(`claude-${label}`, `run ${account}`, `Claude Code as ${account}`);
+  }
+  return files;
+}
+
+// Writes the one-Claude commands and removes ones no longer wanted.
+export function writeOneShims() {
+  fs.mkdirSync(binDir(), { recursive: true });
+  const files = oneShimFiles();
+  for (const file of fs.readdirSync(binDir()).map((f) => path.join(binDir(), f))) {
+    if (files[file] || !/^claude/.test(path.basename(file))) continue;
+    try {
+      if (fs.readFileSync(file, "utf8").includes("multi-clawd one:")) fs.rmSync(file, { force: true });
+    } catch {}
+  }
+  for (const [file, content] of Object.entries(files)) fs.writeFileSync(file, content, { mode: 0o755 });
+  return Object.keys(files);
+}
+
+export const staleOneShims = () =>
+  Object.entries(oneShimFiles())
+    .filter(([file, content]) => {
+      try {
+        return fs.readFileSync(file, "utf8") !== content;
+      } catch {
+        return true;
+      }
+    })
+    .map(([file]) => file);
+
 // ---- PATH ----
 
 const MARK_START = "# >>> multi-clawd >>>";
@@ -93,8 +139,13 @@ $k = [Microsoft.Win32.Registry]::CurrentUser.OpenSubKey('Environment', $true)
 $v = [string]$k.GetValue('Path', '', [Microsoft.Win32.RegistryValueOptions]::DoNotExpandEnvironmentNames)
 $parts = @($v -split ';' | Where-Object { $_ -ne '' })
 $has = $parts | Where-Object { $_.TrimEnd('\\') -ieq $env:CA_DIR.TrimEnd('\\') }
+$first = $parts.Count -gt 0 -and $parts[0].TrimEnd('\\') -ieq $env:CA_DIR.TrimEnd('\\')
 if ($env:CA_MODE -eq 'check') { if ($has) { 'yes' } else { 'no' }; return }
-if ($env:CA_MODE -eq 'add') {
+if ($env:CA_MODE -eq 'checkfirst') { if ($first) { 'yes' } else { 'no' }; return }
+if ($env:CA_MODE -eq 'first') {
+  if ($first) { 'present'; return }
+  $parts = @($env:CA_DIR) + @($parts | Where-Object { $_.TrimEnd('\\') -ine $env:CA_DIR.TrimEnd('\\') })
+} elseif ($env:CA_MODE -eq 'add') {
   if ($has) { 'present'; return }
   $parts += $env:CA_DIR
 } else {
@@ -115,18 +166,20 @@ function rcFiles() {
   return files;
 }
 
-export function onPath() {
+// first: ahead of every other folder in your PATH, so `claude` finds multi-clawd's
+// (on Windows: first in your user PATH; the system PATH comes before it, and has no claude)
+export function onPath({ first = false } = {}) {
   if (process.env.MULTI_CLAWD_NO_PATH) return true;
   const dir = binDir();
-  if (isWindows) return powershell(WIN_PATH_SCRIPT, { CA_DIR: dir, CA_MODE: "check" }) === "yes";
+  if (isWindows) return powershell(WIN_PATH_SCRIPT, { CA_DIR: dir, CA_MODE: first ? "checkfirst" : "check" }) === "yes";
   return rcFiles().some((f) => fs.existsSync(f) && fs.readFileSync(f, "utf8").includes(MARK_START));
 }
 
 // Returns true when PATH was changed (so new terminals are needed).
-export function addToPath() {
+export function addToPath({ first = false } = {}) {
   if (process.env.MULTI_CLAWD_NO_PATH) return false;
   const dir = binDir();
-  if (isWindows) return powershell(WIN_PATH_SCRIPT, { CA_DIR: dir, CA_MODE: "add" }) === "changed";
+  if (isWindows) return powershell(WIN_PATH_SCRIPT, { CA_DIR: dir, CA_MODE: first ? "first" : "add" }) === "changed";
   let changed = false;
   for (const file of rcFiles()) {
     const text = fs.existsSync(file) ? fs.readFileSync(file, "utf8") : "";

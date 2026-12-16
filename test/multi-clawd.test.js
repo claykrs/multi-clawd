@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -879,4 +879,128 @@ test("with the plugin installed, the program removes its own duplicate /multi-cl
   assert.equal(JSON.parse(fs.readFileSync(process.env.MULTI_CLAWD_MAIN_CODE_JSON, "utf8")).mcpServers.crew, undefined);
   assert.ok(!doctor().problems.some((p) => /multi-clawd/.test(p.message)));
   assert.equal(chat.pluginInstalled(chat.setups()[0]), true);
+});
+
+// ---- one Claude: `claude` on the account with the most usage left ----
+
+const CLI = path.join(here, "..", "bin", "multi-clawd.js");
+const nowS = () => Math.floor(Date.now() / 1000);
+function oneSetup({ main, alt }) {
+  process.env.MULTI_CLAWD_CLAUDE = `"${process.execPath}" "${fakeClaude}"`;
+  process.env.MULTI_CLAWD_ASSUME_SIGNED_IN = "1";
+  process.env.MULTI_CLAWD_NO_USAGE_FETCH = "1";
+  const cache = path.join(process.env.MULTI_CLAWD_HOME, "cache");
+  fs.mkdirSync(cache, { recursive: true });
+  if (main) fs.writeFileSync(path.join(cache, "usage-main.json"), JSON.stringify(main));
+  if (alt) fs.writeFileSync(path.join(cache, "usage-alt.json"), JSON.stringify(alt));
+}
+const usage = (five, seven = 10, resets = nowS() + 3600) => ({ five_hour: { used_percentage: five, resets_at: resets }, seven_day: { used_percentage: seven, resets_at: nowS() + 86400 } });
+// the launcher as a terminal would start it, outside any Claude Code session
+function launcherEnv(extra = {}) {
+  const env = { ...process.env, FAKE_INTERACTIVE: "1", MULTI_CLAWD_ONE_WATCH: "1", MULTI_CLAWD_WATCH_MS: "100", MULTI_CLAWD_NO_CHAT_SETUP: "1", ...extra };
+  for (const key of ["CLAUDECODE", "MULTI_CLAWD_ONE", "MULTI_CLAWD_AGENT", "CLAUDE_CONFIG_DIR"]) delete env[key];
+  return env;
+}
+const launcher = (args, extra, cwd = tmp("multi-clawd-cwd-")) =>
+  spawnSync(process.execPath, [CLI, ...args], { env: launcherEnv(extra), cwd, encoding: "utf8", timeout: 60000 });
+const shimRun = (shim, args, extra) =>
+  isWindows
+    ? spawnSync("cmd.exe", ["/d", "/c", shim, ...args], { env: launcherEnv(extra), cwd: tmp("multi-clawd-cwd-"), encoding: "utf8", timeout: 60000 })
+    : spawnSync(shim, args, { env: launcherEnv(extra), cwd: tmp("multi-clawd-cwd-"), encoding: "utf8", timeout: 60000 });
+
+test("one Claude picks the account with the most usage left", async () => {
+  const { pickAccount, limitedUntil } = await import("../src/one.js");
+  const names = ["main", "alt"];
+  assert.equal(pickAccount(names, { main: usage(62), alt: usage(40) }), "alt"); // lower 5-hour %
+  assert.equal(pickAccount(names, { main: usage(30), alt: usage(40) }), "main");
+  assert.equal(pickAccount(names, { main: usage(50, 87), alt: usage(50, 30) }), "alt"); // tie: lower weekly %
+  assert.equal(pickAccount(names, { main: usage(100), alt: usage(95) }), "alt"); // skip one at its limit
+  assert.equal(pickAccount(names, { main: usage(20, 100), alt: usage(95) }), "alt"); // a weekly limit counts too
+  assert.equal(pickAccount(names, { main: usage(100, 10, nowS() + 600), alt: usage(100, 10, nowS() + 60) }), "alt"); // both out: first reset
+  assert.equal(pickAccount(names, { main: usage(100, 10, nowS() - 60), alt: usage(40) }), "main"); // its limit already lifted
+  assert.equal(pickAccount(names, { main: null, alt: usage(90) }), "alt"); // no figures comes last
+  assert.ok(limitedUntil(usage(100)) > Date.now());
+  assert.equal(limitedUntil(usage(99)), 0);
+});
+
+test("reads Claude Code's usage-limit line from a transcript", async () => {
+  const { limitLine } = await import("../src/one.js");
+  const line = JSON.stringify({ type: "assistant", sessionId: "s1", message: { model: "<synthetic>", content: [{ type: "text", text: "You've hit your 5-hour limit · resets 12:10am (America/Indiana/Indianapolis)" }] }, apiError: "usage_limit_reached", apiErrorParams: { rate_limit_info: { resetsAt: 1796447400 } } });
+  assert.deepEqual(limitLine(line), { sessionId: "s1", resetsAt: 1796447400000 });
+  assert.equal(limitLine(JSON.stringify({ type: "user", sessionId: "s1", message: { content: "why did I hit your usage limit" } })), null);
+  assert.equal(limitLine(line.replace('"isSidechain"', "x").replace('"type":"assistant"', '"type":"assistant","isSidechain":true')), null);
+});
+
+test("claude starts on the account with more usage left; claude-john, claude-jane and claude-alt force one", async () => {
+  const { profiles, paths } = await load();
+  profiles.add("alt");
+  oneSetup({ main: usage(62), alt: usage(30) });
+  for (const args of [["label", "main", "john"], ["label", "alt", "jane"], ["one", "on"]]) execFileSync(process.execPath, [CLI, ...args], { env: launcherEnv(), stdio: "pipe" });
+  const shim = (name) => path.join(paths.binDir(), isWindows ? `${name}.cmd` : name);
+  let out = shimRun(shim("claude"), ["--resume", "abc"]);
+  assert.match(out.stdout, /RAN alt --resume abc/, out.stderr);
+  assert.match(shimRun(shim("claude-john"), []).stdout, /RAN main/);
+  assert.match(shimRun(shim("claude-jane"), []).stdout, /RAN alt/);
+  assert.match(shimRun(shim("claude-alt"), []).stdout, /RAN alt/);
+  // usage changes: claude follows it
+  oneSetup({ main: usage(10), alt: usage(30) });
+  assert.match(shimRun(shim("claude"), ["-c"]).stdout, /RAN main -c/);
+  // exit codes come through
+  assert.equal(shimRun(shim("claude"), [], { FAKE_EXIT: "3" }).status, 3);
+  // the badge says which account, by its name
+  const badge = execFileSync(process.execPath, [CLI, "badge"], { env: { ...launcherEnv(), CLAUDE_CONFIG_DIR: paths.codeDir("alt") }, input: "{}", encoding: "utf8" });
+  assert.match(badge, /jane/);
+});
+
+test("claude never runs itself: it and the crew find the real Claude Code past multi-clawd's commands", async () => {
+  const { profiles, paths } = await load();
+  profiles.add("alt");
+  oneSetup({ main: usage(10), alt: usage(30) });
+  delete process.env.MULTI_CLAWD_CLAUDE;
+  execFileSync(process.execPath, [CLI, "one", "on"], { env: launcherEnv(), stdio: "pipe" });
+  const PATH = `${paths.binDir()}${path.delimiter}${fakeBin}${path.delimiter}${process.env.PATH}`;
+  const one = await import("../src/one.js");
+  const saved = process.env.PATH;
+  process.env.PATH = PATH;
+  try {
+    assert.equal(path.dirname(one.realClaude().file), fakeBin);
+    assert.match(one.claudeLine(["-p"]), new RegExp(`${path.basename(fakeBin)}.*claude.* -p$`));
+  } finally {
+    process.env.PATH = saved;
+  }
+  // `claude` through the PATH: the shim, then the fake claude (it echoes), not the shim again
+  const out = isWindows
+    ? spawnSync("cmd.exe", ["/d", "/c", "claude", "--version"], { env: launcherEnv({ PATH }), encoding: "utf8", timeout: 30000 })
+    : spawnSync("claude", ["--version"], { env: launcherEnv({ PATH }), encoding: "utf8", timeout: 30000 });
+  assert.match(out.stdout, /ARGS=--version/, out.stderr);
+  // inside a Claude Code session, plain claude stays on that session's account
+  const inside = spawnSync(process.execPath, [CLI, "claude", "-p", "hi"], { env: { ...launcherEnv({ PATH }), CLAUDECODE: "1", CLAUDE_CONFIG_DIR: paths.codeDir("alt") }, encoding: "utf8", timeout: 30000 });
+  assert.match(inside.stdout, /CONFIG=.*profiles.alt.code/, inside.stderr);
+});
+
+test("at its usage limit, the session moves to the other account with --resume", async () => {
+  const { profiles } = await load();
+  profiles.add("alt");
+  oneSetup({ main: usage(10), alt: usage(30) });
+  execFileSync(process.execPath, [CLI, "label", "main", "john"], { env: launcherEnv(), stdio: "pipe" });
+  execFileSync(process.execPath, [CLI, "label", "alt", "jane"], { env: launcherEnv(), stdio: "pipe" });
+  const out = launcher(["claude", "--model", "opus", "fix it"], { FAKE_LIMITED: "main" });
+  assert.equal(out.status, 0, out.stderr);
+  assert.match(out.stdout, /RAN main --model opus fix it/);
+  assert.match(out.stderr, /→ jane \(john at limit, resets \d+:\d\d[ap]m\)/);
+  assert.match(out.stdout, /RAN alt --model opus --resume session-new Usage moved from john to jane .*Carry on/);
+  // the next claude knows john is out
+  assert.equal(JSON.parse(fs.readFileSync(path.join(process.env.MULTI_CLAWD_HOME, "cache", "usage-main.json"), "utf8")).five_hour.used_percentage, 100);
+});
+
+test("when both accounts are out, claude counts down to the first reset, then carries on", async () => {
+  const { profiles } = await load();
+  profiles.add("alt");
+  oneSetup({ main: usage(10), alt: usage(100, 10, nowS() + 600) });
+  const started = Date.now();
+  const out = launcher(["claude"], { FAKE_LIMITED: "main", FAKE_RESETS_AT: String(nowS() + 2) });
+  assert.equal(out.status, 0, out.stderr);
+  assert.match(out.stderr, /All accounts at limit/);
+  assert.match(out.stdout, /RAN main --resume session-new Usage limit has reset/);
+  assert.ok(Date.now() - started >= 2000);
 });

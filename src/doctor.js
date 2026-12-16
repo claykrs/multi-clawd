@@ -4,7 +4,7 @@ import * as chat from "./chat.js";
 import { codeDir, desktopDir, findDesktop, isWindows } from "./paths.js";
 import { codeAccount, mainAccount } from "./profiles.js";
 import * as registry from "./registry.js";
-import { addToPath, onPath, staleShims, writeShims } from "./shims.js";
+import { addToPath, onPath, staleOneShims, staleShims, writeOneShims, writeShims } from "./shims.js";
 import { makeShortcut, shortcutProblem } from "./windows.js";
 
 export function doctor({ fix = false } = {}) {
@@ -81,6 +81,10 @@ export function doctor({ fix = false } = {}) {
         writeShims(name, profile, app),
       );
     }
+  }
+  if (staleOneShims().length) report(null, "The claude command (one Claude) or an account's named command is missing or out of date", () => writeOneShims());
+  if (reg.one && !onPath({ first: true })) {
+    report(null, "multi-clawd's commands folder isn't first in your PATH, so `claude` skips one Claude", () => addToPath({ first: true }));
   }
   for (const setup of chat.setups()) {
     const missing = chat.problems(setup);

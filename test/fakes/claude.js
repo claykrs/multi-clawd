@@ -3,6 +3,10 @@
 //   FAKE_LIMITED=alt,work   those accounts answer with a usage-limit error
 //   FAKE_LIMITED_FILE=path  same, read from that file on each run (tests change it mid-task)
 //   FAKE_DELAY_MS=5000      take that long
+//   FAKE_INTERACTIVE=1      act like an interactive session instead: print "RAN <account> <args>", write
+//                           the transcript, and if the account is in FAKE_LIMITED (and this isn't a
+//                           --resume), write Claude Code's usage-limit line (resetting at FAKE_RESETS_AT,
+//                           epoch seconds) and stay open until ended; else exit with FAKE_EXIT
 import fs from "node:fs";
 import path from "node:path";
 
@@ -21,6 +25,24 @@ const flag = (name) => (args.includes(name) ? ` ${name} ${args[args.indexOf(name
 const dir = process.env.CLAUDE_CONFIG_DIR;
 const account = dir ? path.basename(path.dirname(dir)) : "main";
 const say = (event) => process.stdout.write(`${JSON.stringify(event)}\n`);
+
+if (process.env.FAKE_INTERACTIVE) {
+  const session = resume || "session-new";
+  const chats = path.join(dir || process.env.MULTI_CLAWD_MAIN_CODE_DIR, "projects", path.resolve(process.cwd()).replace(/[^A-Za-z0-9]/g, "-"));
+  const transcript = path.join(chats, `${session}.jsonl`);
+  fs.mkdirSync(chats, { recursive: true });
+  fs.appendFileSync(transcript, `${JSON.stringify({ type: "user", sessionId: session })}\n`);
+  console.log(`RAN ${account} ${args.join(" ")}`);
+  if (!resume && (process.env.FAKE_LIMITED || "").split(",").includes(account)) {
+    const resetsAt = Number(process.env.FAKE_RESETS_AT) || Math.floor(Date.now() / 1000) + 3600;
+    const text = "You've hit your 5-hour limit · resets 9:50pm (America/Indiana/Indianapolis)";
+    const line = { type: "assistant", isSidechain: false, sessionId: session, message: { model: "<synthetic>", role: "assistant", content: [{ type: "text", text }] }, apiError: "usage_limit_reached", apiErrorParams: { rate_limit_info: { status: "rejected", resetsAt, rateLimitType: "five_hour" }, plan_limit_line: text } };
+    fs.appendFileSync(transcript, `${JSON.stringify(line)}\n`);
+    setInterval(() => {}, 1000); // the session stays open until it's ended
+  } else {
+    process.exit(Number(process.env.FAKE_EXIT || 0));
+  }
+} else {
 
 let prompt = "";
 process.stdin.on("data", (chunk) => (prompt += chunk));
@@ -51,3 +73,4 @@ process.stdin.on("end", async () => {
   const notes = prompt.includes("The lead's notes on the project") ? " Read the lead's notes." : "";
   say({ type: "result", is_error: false, result: `Done as ${account}${resume ? " (follow-up)" : ""}.${flag("--agent")}${flag("--model")}${notes}`, session_id: session });
 });
+}

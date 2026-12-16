@@ -13,6 +13,7 @@ import { moveChat } from "./chats.js";
 import { finished, notify } from "./notify.js";
 import { commitLeftovers, logFile, pickAccount, readHandoff, readTask, writeTask } from "./crew.js";
 import { repoAt } from "./repo.js";
+import { claudeLine } from "./one.js";
 
 export const AGENT_RULES = `
 
@@ -98,8 +99,6 @@ function describeTool(tool) {
   return `${tool.name}${target ? ` ${String(target).split("\n")[0].slice(0, 100)}` : ""}`;
 }
 
-const claudeCommand = () => process.env.MULTI_CLAWD_CLAUDE || "claude";
-
 function runClaude(task, account, prompt, resume) {
   return new Promise((resolve) => {
     const args = ["-p", "--output-format", "stream-json", "--verbose", "--dangerously-skip-permissions", "--disallowedTools", "mcp__crew", "mcp__plugin_multi-clawd_crew"];
@@ -109,8 +108,8 @@ function runClaude(task, account, prompt, resume) {
     const env = { ...process.env, MULTI_CLAWD_AGENT: "1" };
     if (account === "main") delete env.CLAUDE_CONFIG_DIR;
     else env.CLAUDE_CONFIG_DIR = codeDir(account);
-    // through a shell: on Windows `claude` is claude.cmd, and the command may carry its own arguments
-    const child = spawn([claudeCommand(), ...args].join(" "), {
+    // the real Claude Code, never the `claude` launcher; through a shell, as the command may carry its own arguments
+    const child = spawn(claudeLine(args), {
       cwd: task.worktree,
       env,
       shell: true,
