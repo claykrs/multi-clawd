@@ -3,7 +3,7 @@ import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import * as chat from "./chat.js";
-import { codeDir, desktopDir, exists, findDesktop, isWindows, mainCode, profileDir } from "./paths.js";
+import { codeDir, desktopDir, exists, findDesktop, isWindows, mainCode, profileDir, samePlace } from "./paths.js";
 import * as registry from "./registry.js";
 import { addToPath, removeShims, writeShims } from "./shims.js";
 import { makeShortcut, removeShortcut } from "./windows.js";
@@ -83,6 +83,12 @@ function copyCodeSetup(target) {
     const from = path.join(main.dir, item);
     if (!exists(from)) continue;
     const to = path.join(target, item);
+    // shared with your normal setup through a link: writing here would delete
+    // or overwrite your own folder, so leave it as it is
+    if (fs.lstatSync(to, { throwIfNoEntry: false })?.isSymbolicLink() || samePlace(to, from)) {
+      copied.push(`${item} (linked)`);
+      continue;
+    }
     if (item === "settings.json") {
       // merged, so what the profile changed for itself (its model, what you
       // always allowed there) stays unless your normal setup says otherwise
@@ -101,6 +107,7 @@ function copyCodeSetup(target) {
   }
   // plugin records hold absolute paths into ~/.claude; point them at the copy
   for (const file of ["installed_plugins.json", "known_marketplaces.json"]) {
+    if (copied.includes("plugins (linked)")) break;
     const record = path.join(target, "plugins", file);
     if (!exists(record)) continue;
     const text = fs.readFileSync(record, "utf8");

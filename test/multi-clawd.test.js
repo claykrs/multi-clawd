@@ -250,6 +250,21 @@ test("sync replaces plugins even when they hold read-only git objects", async ()
   assert.equal(fs.readFileSync(copy, "utf8"), "v2");
 });
 
+test("sync leaves alone the folders a profile shares with your setup through a link", async () => {
+  const { profiles, paths } = await load();
+  profiles.add("work");
+  const dir = paths.codeDir("work");
+  for (const item of ["skills", "plugins"]) {
+    fs.rmSync(path.join(dir, item), { recursive: true, force: true });
+    fs.symlinkSync(path.join(main, item), path.join(dir, item), "junction");
+  }
+  const records = fs.readFileSync(path.join(main, "plugins", "installed_plugins.json"), "utf8");
+  const copied = profiles.sync("work");
+  assert.ok(copied.includes("skills (linked)") && copied.includes("plugins (linked)"), copied.join(", "));
+  assert.equal(fs.readFileSync(path.join(main, "skills", "mine", "SKILL.md"), "utf8"), "# mine");
+  assert.equal(fs.readFileSync(path.join(main, "plugins", "installed_plugins.json"), "utf8"), records); // still pointing at ~/.claude
+});
+
 // ---- several accounts, one project ----
 
 function makeRepo() {
@@ -679,6 +694,21 @@ test("move copies this folder's latest chat into another account, ready to --res
 
   const out = execFileSync(process.execPath, [path.join(here, "..", "bin", "multi-clawd.js"), "move", "work", "--no-open"], { cwd: dir, encoding: "utf8" });
   assert.match(out, /claude-work --resume new-chat/);
+});
+
+test("moving a chat between accounts that share one projects folder leaves it where it is", async () => {
+  const { profiles, paths } = await load();
+  const chats = await import("../src/chats.js");
+  profiles.add("work");
+  fs.symlinkSync(path.join(main, "projects"), path.join(paths.codeDir("work"), "projects"), "junction");
+  const dir = makeRepo();
+  const folder = path.join(main, "projects", chats.projectKey(dir));
+  fs.mkdirSync(path.join(folder, "chat", "subagents"), { recursive: true });
+  fs.writeFileSync(path.join(folder, "chat.jsonl"), '{"hello":1}\n');
+  fs.writeFileSync(path.join(folder, "chat", "subagents", "a.jsonl"), "{}\n");
+  assert.equal(chats.moveChat({ from: "main", to: "work", dir, id: "chat" }), "chat");
+  assert.equal(fs.readFileSync(path.join(folder, "chat.jsonl"), "utf8"), '{"hello":1}\n');
+  assert.equal(fs.readFileSync(path.join(folder, "chat", "subagents", "a.jsonl"), "utf8"), "{}\n");
 });
 
 test("clean removes finished agents' worktrees, branches and records, and keeps unmerged work", async () => {

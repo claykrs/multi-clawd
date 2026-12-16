@@ -4,7 +4,7 @@
 // continue the chat with --resume, after a usage limit, say.
 import fs from "node:fs";
 import path from "node:path";
-import { codeDir, mainCode } from "./paths.js";
+import { codeDir, mainCode, samePlace } from "./paths.js";
 
 // Claude Code names a project's folder after its path, every character that
 // isn't a letter or digit turned into "-".
@@ -35,6 +35,8 @@ export function moveChat({ from, to, dir, id }) {
     throw new Error(`${from || "main"} has no chat in ${dir}. Run it from the folder the chat was in.`);
   }
   const target = path.join(configDir(to), "projects", projectKey(dir));
+  // both accounts share one projects folder (a junction): the chat is already there
+  if (samePlace(target, path.dirname(chat.file))) return chat.id;
   fs.mkdirSync(target, { recursive: true });
   fs.copyFileSync(chat.file, path.join(target, `${chat.id}.jsonl`));
   const extras = chat.file.slice(0, -6);

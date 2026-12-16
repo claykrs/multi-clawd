@@ -91,3 +91,13 @@ export function exists(file) {
     return false;
   }
 }
+
+// Whether two paths are the same folder or file once links are followed, as
+// when a profile's folder is a junction to your normal ~/.claude's.
+export function samePlace(a, b) {
+  try {
+    return fs.realpathSync.native(a) === fs.realpathSync.native(b);
+  } catch {
+    return false;
+  }
+}
