@@ -18,6 +18,7 @@ beforeEach(() => {
   process.env.MULTI_CLAWD_USER_HOME = path.join(root, "home");
   process.env.MULTI_CLAWD_NO_PATH = "1";
   process.env.MULTI_CLAWD_NO_SHORTCUTS = "1";
+  delete process.env.CLAUDE_CONFIG_DIR; // the shell running the tests may be on a profile
   main = path.join(root, "home", ".claude");
   process.env.MULTI_CLAWD_MAIN_CODE_DIR = main;
   process.env.MULTI_CLAWD_MAIN_CODE_JSON = path.join(root, "home", ".claude.json");
