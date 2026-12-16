@@ -783,6 +783,23 @@ test("agents get the lead's notes, and the ignored files .worktreeinclude lists"
   assert.match(tasks[0].result, /Read the lead's notes/);
 });
 
+test("an account's newest limit hit decides, so a stated reset frees it", async () => {
+  crewSetup();
+  const { profiles } = await load();
+  const crew = await import("../src/crew.js");
+  profiles.add("alt");
+  const repo = crew.repoAt(makeRepo());
+  const ago = (min) => new Date(Date.now() - min * 60000).toISOString();
+  const a = crew.createTask(repo, { prompt: "a", account: "alt" });
+  a.limits = [{ account: "alt", at: ago(60) }]; // no reset stated: the 5-hour guess alone would keep alt limited
+  crew.writeTask(a);
+  const b = crew.createTask(repo, { prompt: "b", account: "alt" });
+  b.limits = [{ account: "alt", at: ago(50), resetsAt: ago(5) }, { account: "main", at: ago(10) }];
+  crew.writeTask(b);
+  assert.deepEqual([...crew.limitedAccounts(repo)], ["main"]);
+  assert.equal(crew.pickAccount(repo, {}), "alt");
+});
+
 test("reads when a usage limit lifts from Claude Code's message", async () => {
   const { resetTime } = await import("../src/agent.js");
   const now = new Date(2026, 11, 16, 6, 39).getTime();

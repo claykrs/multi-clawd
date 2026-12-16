@@ -150,13 +150,20 @@ export function pickAccount(repo, { requested, lead, isSignedIn } = {}) {
 // Accounts a task hit the limit on in the last few hours.
 export function limitedAccounts(repo) {
   const cutoff = Date.now() - 5 * 60 * 60 * 1000;
-  const limited = new Set();
+  // each account's newest hit across all tasks decides: an older hit without a stated
+  // reset must not outlive a newer one that says when the limit lifts
+  const newest = new Map();
   for (const task of listTasks(repo)) {
     for (const hit of task.limits || []) {
-      // a known reset time beats the 5-hour guess
-      const until = Date.parse(hit.resetsAt) || Date.parse(hit.at) + 5 * 60 * 60 * 1000;
-      if (Date.parse(hit.at) > cutoff && until > Date.now()) limited.add(hit.account);
+      const prev = newest.get(hit.account);
+      if (!prev || Date.parse(hit.at) > Date.parse(prev.at)) newest.set(hit.account, hit);
     }
+  }
+  const limited = new Set();
+  for (const [account, hit] of newest) {
+    // a known reset time beats the 5-hour guess
+    const until = Date.parse(hit.resetsAt) || Date.parse(hit.at) + 5 * 60 * 60 * 1000;
+    if (Date.parse(hit.at) > cutoff && until > Date.now()) limited.add(account);
   }
   return limited;
 }
