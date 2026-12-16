@@ -28,6 +28,19 @@ You are an agent working under a lead agent, in your own git worktree on your ow
 const LIMIT = /(usage|rate|weekly|5-hour|session) limit|limit (reached|exceeded)|out of (usage|extra usage|credits)|resets? (at|in) /i;
 export const looksLikeLimit = (text) => LIMIT.test(text || "");
 
+// When the limit lifts, from Claude Code's message: "resets 6:50am (...)", "resets 10pm",
+// or the API form "limit reached|<epoch seconds>". Epoch ms, or null if it doesn't say.
+export function resetTime(text, now = Date.now()) {
+  const epoch = /limit reached\|(\d{10})\b/i.exec(text || "");
+  if (epoch) return Number(epoch[1]) * 1000;
+  const m = /resets\s+(\d{1,2})(?::(\d{2}))?\s*(am|pm)/i.exec(text || "");
+  if (!m) return null;
+  const t = new Date(now);
+  t.setHours((Number(m[1]) % 12) + (m[3].toLowerCase() === "pm" ? 12 : 0), Number(m[2] || 0), 0, 0);
+  if (t.getTime() <= now) t.setDate(t.getDate() + 1);
+  return t.getTime();
+}
+
 // When every account is at its limit: check again this often, for at most this long.
 const LIMIT_WAIT_MS = Number(process.env.MULTI_CLAWD_LIMIT_WAIT_MS) || 15 * 60 * 1000;
 const MAX_LIMIT_WAIT_MS = 12 * 60 * 60 * 1000;
@@ -167,7 +180,8 @@ export async function runAgent(dir) {
     }
     const transcript = [turn.final, turn.error, turn.text.slice(-5).join("")].filter(Boolean).join("\n");
     if (looksLikeLimit(transcript)) {
-      task.limits.push({ account: task.account, at: new Date().toISOString() });
+      const resets = resetTime(transcript);
+      task.limits.push({ account: task.account, at: new Date().toISOString(), ...(resets && { resetsAt: new Date(resets).toISOString() }) });
       writeTask(task);
       let next;
       let waitedNow = false;
@@ -175,27 +189,34 @@ export async function runAgent(dir) {
         next = pickAccount(repo, {});
       } catch (error) {
         // every account is out: wait for a reset instead of giving up, then
-        // retry the account whose limit hit longest ago
-        const waited = (task.waitedMs || 0) + LIMIT_WAIT_MS;
-        if (!/usage limit/.test(error.message) || waited > MAX_LIMIT_WAIT_MS) {
+        // retry the account whose limit lifts first
+        if (!/usage limit/.test(error.message) || (task.waitedMs || 0) > MAX_LIMIT_WAIT_MS) {
           task.status = "failed";
           task.error = error.message;
           writeTask(task);
           return;
         }
         commitLeftovers(task.worktree, `crew: work in progress (${task.account} hit its usage limit)`);
-        task.waitingUntil = new Date(Date.now() + LIMIT_WAIT_MS).toISOString();
-        task.waitedMs = waited;
-        writeTask(task);
-        if (await sleepUnlessStopped(dir, LIMIT_WAIT_MS)) {
-          task = { ...readTask(dir), status: "stopped" };
+        const last = (a) => task.limits.filter((l) => l.account === a).at(-1);
+        const resetAt = (a) => Date.parse(last(a).resetsAt) || 0; // 0: the message didn't say
+        const names = [...new Set(task.limits.map((l) => l.account))];
+        // sleep in steps until some account's stated reset has passed (or, if it didn't say, one poll)
+        do {
+          const known = names.map(resetAt).filter((t) => t > Date.now());
+          const sleep = Math.min(LIMIT_WAIT_MS, known.length ? Math.min(...known) + 60 * 1000 - Date.now() : LIMIT_WAIT_MS);
+          task.waitingUntil = new Date(Date.now() + sleep).toISOString();
+          task.waitedMs = (task.waitedMs || 0) + sleep;
           writeTask(task);
-          return;
-        }
+          if (await sleepUnlessStopped(dir, sleep)) {
+            task = { ...readTask(dir), status: "stopped" };
+            writeTask(task);
+            return;
+          }
+        } while (names.every((a) => resetAt(a) > Date.now()) && task.waitedMs <= MAX_LIMIT_WAIT_MS);
         task = { ...readTask(dir), waitingUntil: null };
         waitedNow = true;
-        const last = (a) => Math.max(0, ...task.limits.filter((l) => l.account === a).map((l) => Date.parse(l.at)));
-        next = [...new Set(task.limits.map((l) => l.account))].sort((a, b) => last(a) - last(b))[0];
+        // the account whose limit lifted first; unknown resets count as lifted after the poll
+        next = names.sort((a, b) => resetAt(a) - resetAt(b))[0];
       }
       commitLeftovers(task.worktree, `crew: work in progress (${task.account} hit its usage limit)`);
       if (waitedNow) task.notes.push(`every account hit its usage limit; waited, then continued on ${next}`);

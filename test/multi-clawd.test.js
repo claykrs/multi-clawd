@@ -783,6 +783,16 @@ test("agents get the lead's notes, and the ignored files .worktreeinclude lists"
   assert.match(tasks[0].result, /Read the lead's notes/);
 });
 
+test("reads when a usage limit lifts from Claude Code's message", async () => {
+  const { resetTime } = await import("../src/agent.js");
+  const now = new Date(2026, 11, 16, 6, 39).getTime();
+  assert.equal(resetTime("You've hit your 5-hour limit · resets 6:50am (America/Indiana/Indianapolis)", now), new Date(2026, 11, 16, 6, 50).getTime());
+  assert.equal(resetTime("limit · resets 10pm (America/Indiana/Indianapolis)", now), new Date(2026, 11, 16, 22, 0).getTime());
+  assert.equal(resetTime("resets 1:50am", now), new Date(2026, 11, 17, 1, 50).getTime()); // already past today: tomorrow
+  assert.equal(resetTime("Claude AI usage limit reached|1764200000", now), 1764200000 * 1000);
+  assert.equal(resetTime("Claude AI usage limit reached", now), null);
+});
+
 test("when every account is at its limit, the task waits for a reset instead of failing", async () => {
   crewSetup();
   const limitFile = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "mc-limit-")), "limited.txt");

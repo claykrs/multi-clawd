@@ -152,7 +152,11 @@ export function limitedAccounts(repo) {
   const cutoff = Date.now() - 5 * 60 * 60 * 1000;
   const limited = new Set();
   for (const task of listTasks(repo)) {
-    for (const hit of task.limits || []) if (Date.parse(hit.at) > cutoff) limited.add(hit.account);
+    for (const hit of task.limits || []) {
+      // a known reset time beats the 5-hour guess
+      const until = Date.parse(hit.resetsAt) || Date.parse(hit.at) + 5 * 60 * 60 * 1000;
+      if (Date.parse(hit.at) > cutoff && until > Date.now()) limited.add(hit.account);
+    }
   }
   return limited;
 }

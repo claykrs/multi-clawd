@@ -40,7 +40,7 @@ process.stdin.on("end", async () => {
     limited += "," + fs.readFileSync(process.env.FAKE_LIMITED_FILE, "utf8");
   } catch {}
   if (limited.split(",").map((s) => s.trim()).includes(account)) {
-    say({ type: "result", is_error: true, result: "Claude AI usage limit reached|1764200000", session_id: session });
+    say({ type: "result", is_error: true, result: "Claude AI usage limit reached", session_id: session });
     process.exit(1);
   }
   await new Promise((r) => setTimeout(r, Number(process.env.FAKE_DELAY_MS || 0)));
