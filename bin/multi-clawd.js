@@ -394,7 +394,7 @@ async function goal(rest) {
   let as = "main";
   let text = null;
   for (let i = 0; i < rest.length; i++) {
-    if (rest[i] === "--as") as = rest[++i];
+    if (rest[i] === "--as") as = one.accountNamed(rest[++i]) || rest[i];
     else if (text === null) text = rest[i];
     else throw new Error(`Put the goal in quotes: multi-clawd goal "add a shop with tests"`);
   }
