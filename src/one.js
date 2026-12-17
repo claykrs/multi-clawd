@@ -222,7 +222,9 @@ const say = (text) => process.stderr.write(`${text}\n`);
 
 // The usage-limit line Claude Code writes into a session's transcript, as
 // { sessionId, resetsAt (epoch ms or null) }, or null for any other line.
-export function limitLine(line) {
+// Lines written before `since` are history: a chat moved or copied into the
+// folder brings its old limit lines along.
+export function limitLine(line, since = 0) {
   if (!line.includes("usage_limit_reached") && !/hit your [^"]*limit/i.test(line)) return null;
   let entry;
   try {
@@ -231,6 +233,7 @@ export function limitLine(line) {
     return null;
   }
   if (entry.type !== "assistant" || entry.isSidechain) return null;
+  if (Date.parse(entry.timestamp) < since) return null;
   const text = (entry.message?.content || []).map((part) => part.text || "").join(" ");
   if (entry.apiError !== "usage_limit_reached" && !/hit your .*limit/i.test(text)) return null;
   const stated = entry.apiErrorParams?.rate_limit_info?.resetsAt;
@@ -238,8 +241,10 @@ export function limitLine(line) {
 }
 
 // Watches the transcripts in a project folder for a usage-limit line written
-// after it started. Calls onLimit once with { sessionId, resetsAt }.
-function watchTranscripts(folder, onLimit) {
+// after it started. Calls onLimit once with { sessionId, resetsAt }. Other
+// sessions share the folder: ownSession() says which one is ours, when known.
+function watchTranscripts(folder, ownSession, onLimit) {
+  const since = Date.now();
   const sizes = new Map();
   const list = () => {
     try {
@@ -268,11 +273,13 @@ function watchTranscripts(folder, onLimit) {
       const end = text.lastIndexOf("\n") + 1; // a line still being written waits for the next look
       sizes.set(file, from + Buffer.byteLength(text.slice(0, end)));
       for (const line of text.slice(0, end).split("\n")) {
-        const hit = limitLine(line);
-        if (hit) {
-          clearInterval(timer);
-          return onLimit({ ...hit, sessionId: hit.sessionId || file.slice(0, -6) });
-        }
+        const hit = limitLine(line, since);
+        if (!hit) continue;
+        const sessionId = hit.sessionId || file.slice(0, -6);
+        const own = ownSession();
+        if (own && own !== sessionId) continue;
+        clearInterval(timer);
+        return onLimit({ ...hit, sessionId });
       }
     }
   }, Number(process.env.MULTI_CLAWD_WATCH_MS) || 1000);
@@ -283,6 +290,15 @@ function watchTranscripts(folder, onLimit) {
 function stop(child) {
   if (isWindows) spawnSync("taskkill", ["/pid", String(child.pid), "/T", "/F"], { windowsHide: true, stdio: "ignore" });
   else child.kill("SIGTERM");
+}
+
+// The session a running Claude Code is on, from the file it keeps per process.
+function sessionOf(account, pid) {
+  try {
+    return JSON.parse(fs.readFileSync(path.join(configDir(account), "sessions", `${pid}.json`), "utf8")).sessionId;
+  } catch {
+    return null;
+  }
 }
 
 // Runs Claude Code once as `account`. Resolves { code } when it exits on its
@@ -302,7 +318,7 @@ function runOnce(account, args, { watch, cwd }) {
     }
     let limit = null;
     const unwatch = watch
-      ? watchTranscripts(path.join(configDir(account), "projects", projectKey(cwd)), (hit) => {
+      ? watchTranscripts(path.join(configDir(account), "projects", projectKey(cwd)), () => sessionOf(account, child.pid), (hit) => {
           limit = hit;
           stop(child);
         })

@@ -33,6 +33,18 @@ if (process.env.FAKE_INTERACTIVE) {
   fs.mkdirSync(chats, { recursive: true });
   fs.appendFileSync(transcript, `${JSON.stringify({ type: "user", sessionId: session })}\n`);
   console.log(`RAN ${account} ${args.join(" ")}`);
+  // another session's limit, landing in this folder: FAKE_OTHER_LIMIT=moved (an old
+  // line in a chat that was just moved here) or =live (a fresh one while both run)
+  const other = process.env.FAKE_OTHER_LIMIT;
+  if (other) {
+    const sessions = path.join(dir || process.env.MULTI_CLAWD_MAIN_CODE_DIR, "sessions");
+    fs.mkdirSync(sessions, { recursive: true });
+    for (const pid of [process.pid, process.ppid]) fs.writeFileSync(path.join(sessions, `${pid}.json`), JSON.stringify({ pid, sessionId: session }));
+    const timestamp = new Date(Date.now() - (other === "moved" ? 3600_000 : 0)).toISOString();
+    const line = { type: "assistant", timestamp, sessionId: "other", message: { content: [{ type: "text", text: "You've hit your 5-hour limit" }] }, apiError: "usage_limit_reached" };
+    setTimeout(() => fs.writeFileSync(path.join(chats, "other.jsonl"), `${JSON.stringify(line)}\n`), 300);
+    setTimeout(() => process.exit(0), 1500);
+  } else
   if (!resume && (process.env.FAKE_LIMITED || "").split(",").includes(account)) {
     const resetsAt = Number(process.env.FAKE_RESETS_AT) || Math.floor(Date.now() / 1000) + 3600;
     const text = "You've hit your 5-hour limit · resets 9:50pm (America/Indiana/Indianapolis)";

@@ -1004,3 +1004,15 @@ test("when both accounts are out, claude counts down to the first reset, then ca
   assert.match(out.stdout, /RAN main --resume session-new Usage limit has reset/);
   assert.ok(Date.now() - started >= 2000);
 });
+
+test("another session's limit line in the same folder doesn't end this one", async () => {
+  const { profiles } = await load();
+  profiles.add("alt");
+  oneSetup({ main: usage(10), alt: usage(30) });
+  for (const kind of ["moved", "live"]) {
+    const out = launcher(["claude"], { FAKE_OTHER_LIMIT: kind });
+    assert.equal(out.status, 0, out.stderr);
+    assert.doesNotMatch(out.stderr, /at limit/, kind);
+    assert.doesNotMatch(out.stdout, /--resume/, kind);
+  }
+});

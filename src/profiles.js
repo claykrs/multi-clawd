@@ -102,7 +102,11 @@ function copyCodeSetup(target) {
     // plugins are entirely derived from your setup, and their marketplaces are
     // git clones whose read-only object files can't be copied over: start clean
     if (item === "plugins") fs.rmSync(to, { recursive: true, force: true, maxRetries: 3 });
-    fs.cpSync(from, to, { recursive: true });
+    // a linked folder (e.g. a shared skills folder) is linked again: a junction
+    // needs no admin rights on Windows, where copying the link as a symlink fails
+    if (fs.lstatSync(from).isSymbolicLink() && fs.statSync(from).isDirectory()) {
+      if (!fs.existsSync(to)) fs.symlinkSync(fs.realpathSync(from), to, "junction");
+    } else fs.cpSync(from, to, { recursive: true });
     copied.push(item);
   }
   // plugin records hold absolute paths into ~/.claude; point them at the copy
