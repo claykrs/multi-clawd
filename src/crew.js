@@ -380,7 +380,8 @@ export function clean(repo, { all = false } = {}) {
   const merged = (branch) => isMerged(repo, branch);
   for (const task of listTasks(repo)) {
     if (task.status === "running" || task.status === "queued") continue;
-    const finished = task.status === "merged" || task.status === "discarded";
+    // a task merged by hand (git merge, a squash) still says done or stopped: trust git
+    const finished = task.status === "merged" || task.status === "discarded" || merged(task.branch);
     if (!finished && !all) {
       if (fs.existsSync(task.worktree)) out.kept.push(task);
       continue;

@@ -719,8 +719,12 @@ test("clean removes finished agents' worktrees, branches and records, and keeps 
   const repo = crew.repoAt(makeRepo());
   const merged = crew.launch(crew.createTask(repo, { prompt: "merge me", account: "main" }));
   const left = crew.launch(crew.createTask(repo, { prompt: "leave me", account: "main" }));
-  await crew.wait(repo, [merged.id, left.id], { timeoutMs: 30000, pollMs: 200 });
+  const byHand = crew.launch(crew.createTask(repo, { prompt: "merged by hand", account: "main" }));
+  await crew.wait(repo, [merged.id, left.id, byHand.id], { timeoutMs: 30000, pollMs: 200 });
   assert.equal(crew.merge(repo, merged.id).ok, true);
+  // merged with git by hand: the record still says done or stopped, git says merged
+  execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", "merge", "-q", "-s", "ours", "-m", "by hand", byHand.branch], { cwd: repo.main });
+  crew.writeTask({ ...crew.listTasks(repo).find((t) => t.id === byHand.id), status: "stopped" });
   // an old-style account worktree that's fully merged
   execFileSync("git", ["worktree", "add", "-q", "-b", "clawd/alt", path.join(path.dirname(repo.main), "game.alt")], { cwd: repo.main });
 
