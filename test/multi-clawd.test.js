@@ -695,7 +695,7 @@ test("move copies this folder's latest chat into another account, ready to --res
   assert.throws(() => chats.moveChat({ from: "main", to: "work", dir: makeRepo() }), /no chat in/);
 
   const out = execFileSync(process.execPath, [path.join(here, "..", "bin", "multi-clawd.js"), "move", "work", "--no-open"], { cwd: dir, encoding: "utf8" });
-  assert.match(out, /claude-work --resume new-chat/);
+  assert.match(out, /claude-work --resume [0-9a-f-]{36}/, "the CLI move hands over a fresh copy, so Claude Code does not ask to copy it");
 });
 
 test("moving a chat between accounts that share one projects folder leaves it where it is", async () => {

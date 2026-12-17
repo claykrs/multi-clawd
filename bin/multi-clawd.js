@@ -517,8 +517,8 @@ function move(rest, flags) {
   for (const name of [to, from]) {
     if (name !== "main" && !needProfile(name).code) throw new Error(`Profile "${name}" has no Claude Code part.`);
   }
-  const session = moveChat({ from, to, dir: process.cwd(), id });
-  ok(`Copied ${from}'s chat ${c.dim(session)} to ${c.bold(to)}. It stays on ${from} too.`);
+  const session = moveChat({ from, to, dir: process.cwd(), id, fork: true });
+  ok(`Copied ${from}'s chat to ${c.bold(to)} as ${c.dim(session)}. It stays on ${from} too.`);
   if (flags.has("--no-open")) return console.log(`Continue it with: ${c.cyan(`${to === "main" ? "claude" : `claude-${to}`} --resume ${session}`)}`);
   return run(to, ["--resume", session]);
 }
