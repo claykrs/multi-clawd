@@ -6,7 +6,7 @@ import readline from "node:readline/promises";
 import { fileURLToPath } from "node:url";
 import * as chat from "../src/chat.js";
 import { doctor } from "../src/doctor.js";
-import { appHome, binDir, codeDir, desktopDir, findDesktop, isMac, isWindows } from "../src/paths.js";
+import { appHome, binDir, codeDir, desktopDir, findDesktop, isMac, isWindows, samePlace } from "../src/paths.js";
 import * as profiles from "../src/profiles.js";
 import * as registry from "../src/registry.js";
 import { addToPath, removeFromPath, removeShims, shimNames, writeOneShims } from "../src/shims.js";
@@ -527,8 +527,18 @@ function move(rest, flags) {
 function switchTo(rest) {
   const account = rest[0] && one.accountNamed(rest[0]);
   if (!account) throw new Error("Switch to which account? For example: /switch john");
-  one.requestSwitch(account);
-  ok(`Switching to ${c.bold(one.labelOf(account))}: this chat goes on there in a moment.`);
+  if (process.env.MULTI_CLAWD_SWITCH) {
+    one.requestSwitch(account);
+    return ok(`Switching to ${c.bold(one.labelOf(account))}: this chat goes on there in a moment.`);
+  }
+  // not started by claude / claude-<name> (the Claude app, an old launcher): nobody can restart this
+  // window, so hand the other account a copy of this folder's latest chat and say how to open it
+  const dir = process.env.CLAUDE_CONFIG_DIR;
+  const from = dir ? crew.accounts().find((n) => samePlace(codeDir(n), dir)) || "main" : "main";
+  if (from === account) throw new Error(`This chat is already on ${one.labelOf(account)}.`);
+  const id = moveChat({ from, to: account, dir: process.cwd(), fork: true });
+  ok(`Copied this chat to ${c.bold(one.labelOf(account))}. This window can't restart itself, so continue it with:`);
+  console.log(`  ${c.cyan(`claude-${one.labelOf(account)} --resume ${id}`)}`);
 }
 
 async function clean(flags) {

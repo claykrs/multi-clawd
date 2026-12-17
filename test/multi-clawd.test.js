@@ -1001,15 +1001,16 @@ test("/switch ends the session and resumes the same chat on the other account; e
   execFileSync(process.execPath, [CLI, "label", "alt", "jane"], { env: launcherEnv(), stdio: "pipe" });
   const own = path.join(paths.codeDir("alt"), "account-settings.json");
   fs.writeFileSync(own, JSON.stringify({ theme: "custom:vivid-jane" }));
-  const out = launcher(["claude", "fix it"], { FAKE_SWITCH_TO: "alt" });
+  const cwd = tmp("multi-clawd-cwd-");
+  const out = launcher(["claude", "fix it"], { FAKE_SWITCH_TO: "alt" }, cwd);
   assert.equal(out.status, 0, out.stderr);
   assert.match(out.stdout, /RAN main fix it/);
   assert.match(out.stderr, /→ jane \(switched from john\)/);
   assert.ok(new RegExp(`RAN alt --settings ${own.replace(/[\\^$.*+?()[\]{}|]/g, '\\$&')} --resume [0-9a-f-]{36}`).test(out.stdout), out.stdout);
   // outside a launcher there is nobody to ask
-  const alone = spawnSync(process.execPath, [CLI, "switch", "jane"], { env: { ...launcherEnv(), MULTI_CLAWD_SWITCH: "" }, encoding: "utf8" });
-  assert.notEqual(alone.status, 0);
-  assert.match(alone.stderr + alone.stdout, /can't switch/);
+  const alone = spawnSync(process.execPath, [CLI, "switch", "jane"], { env: { ...launcherEnv(), MULTI_CLAWD_SWITCH: "" }, cwd, encoding: "utf8" });
+  assert.equal(alone.status, 0, alone.stderr);
+  assert.match(alone.stdout, /claude-jane --resume [0-9a-f-]{36}/, "outside a launcher it copies the chat and says how to open it");
 });
 
 test("when both accounts are out, claude counts down to the first reset, then carries on", async () => {
