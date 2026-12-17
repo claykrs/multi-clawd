@@ -7,7 +7,7 @@ export const platform = process.env.MULTI_CLAWD_PLATFORM || process.platform;
 export const isWindows = platform === "win32";
 export const isMac = platform === "darwin";
 
-const home = () => process.env.MULTI_CLAWD_USER_HOME || os.homedir();
+export const home = () => process.env.MULTI_CLAWD_USER_HOME || os.homedir();
 const localAppData = () => process.env.LOCALAPPDATA || path.join(home(), "AppData", "Local");
 const appData = () => process.env.APPDATA || path.join(home(), "AppData", "Roaming");
 

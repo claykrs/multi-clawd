@@ -77,6 +77,18 @@ export function claimChat({ account, dir, id, accounts = [] }) {
   return from === account ? id : moveChat({ from, to: account, dir, id });
 }
 
+// Copy chat `id` (and its folder of extras) from folder `from`'s chats to folder `to`'s, on the same
+// account and under the same id: Claude Code looks a chat up by the folder it runs in. False if it isn't there.
+export function copyChat({ account, from, to, id }) {
+  const file = chatFile(account, from, id);
+  if (!fs.existsSync(file)) return false;
+  const target = path.dirname(chatFile(account, to, id));
+  fs.mkdirSync(target, { recursive: true });
+  fs.copyFileSync(file, path.join(target, `${id}.jsonl`));
+  if (fs.existsSync(file.slice(0, -6))) fs.cpSync(file.slice(0, -6), path.join(target, id), { recursive: true });
+  return true;
+}
+
 // Copy the chat into `to`. Returns its session id, for `claude --resume`.
 // A fork may stay on the same account (a copy without the mark).
 export function moveChat({ from, to, dir, id, fork = false }) {

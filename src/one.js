@@ -10,10 +10,10 @@ import { spawn, spawnSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { chatOwner, claimChat, configDir, moveChat, projectKey } from "./chats.js";
+import { chatOwner, claimChat, configDir, copyChat, latestChat, moveChat, projectKey } from "./chats.js";
 import { accounts } from "./crew.js";
 import { resetTime } from "./agent.js";
-import { appHome, binDir, isWindows, samePlace } from "./paths.js";
+import { appHome, binDir, home, isWindows, samePlace } from "./paths.js";
 import { accountNamed, allowedModel, planAccounts, qualifies, readPlan, usageFile, used } from "./plan.js";
 import * as registry from "./registry.js";
 import { c, hex } from "./ui.js";
@@ -397,8 +397,42 @@ export function dropLeakedSession(env, tty) {
   return out;
 }
 
+// Claude Code never keeps trust for the home folder, so every start there, and every restart after a
+// limit or /switch, would stop at its "trust this folder" screen. A session started there runs in this
+// stand-in instead (MULTI_CLAWD_HOME_STANDIN, else C:\clay): null when `dir` isn't home or there is none.
+export function homeStandIn(dir) {
+  if (!samePlace(dir, home())) return null;
+  const standIn = process.env.MULTI_CLAWD_HOME_STANDIN || (isWindows ? "C:\\clay" : null);
+  return standIn && isDir(standIn) && !samePlace(standIn, dir) ? standIn : null;
+}
+const isDir = (dir) => {
+  try {
+    return fs.statSync(dir).isDirectory();
+  } catch {
+    return false;
+  }
+};
+
+// The chat `args` resume (--resume <id>, or -c: the newest one) copied from folder `from` to `to` on
+// every account that has it, same id; returns the args, -c turned into --resume <that id>.
+function bringChat(args, names, from, to) {
+  const cont = args.findIndex((a) => a === "-c" || a === "--continue");
+  if (cont >= 0) {
+    const newest = names.map((n) => latestChat(n, from)).filter(Boolean).sort((a, b) => b.mtime - a.mtime)[0];
+    args = newest ? args.flatMap((a, i) => (i === cont ? ["--resume", newest.id] : [a])) : args.filter((_, i) => i !== cont);
+  }
+  const at = args.findIndex((a) => a === "--resume" || a === "-r");
+  const id = at >= 0 && args[at + 1] && !args[at + 1].startsWith("-") ? args[at + 1] : null;
+  for (const account of id ? names : []) {
+    try {
+      copyChat({ account, from, to, id });
+    } catch {}
+  }
+  return args;
+}
+
 export async function launch({ forced = null, args = [], before = () => {} }) {
-  const cwd = process.cwd();
+  let cwd = process.cwd();
   const names = accounts();
   const clean = dropLeakedSession(process.env, Boolean(process.stdin.isTTY && process.stdout.isTTY));
   if (clean !== process.env) {
@@ -434,6 +468,12 @@ export async function launch({ forced = null, args = [], before = () => {} }) {
     return 1;
   }
   if (!asked && plan?.models?.chat && allowedModel(plan.models.chat, plan)) args = ["--model", plan.models.chat, ...args];
+  const standIn = homeStandIn(cwd);
+  if (standIn) {
+    args = bringChat(args, names, cwd, standIn);
+    cwd = standIn;
+    say(c.dim(`continuing in ${standIn} (home folder can't stay trusted)`));
+  }
   let account = forced;
   const at = args.findIndex((a) => a === "--resume" || a === "-r");
   const resumed = at >= 0 && args[at + 1] && !args[at + 1].startsWith("-") ? args[at + 1] : null;

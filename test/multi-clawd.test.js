@@ -1162,6 +1162,40 @@ test("claude --resume stays on the chat's own account while it has usage, else f
   assert.match(out.stdout, /RAN alt --resume [0-9a-f-]{36}/);
 });
 
+test("a session started in the home folder runs in the stand-in folder, so no start or switch stops at the trust screen", async () => {
+  const { profiles, paths } = await load();
+  const chats = await import("../src/chats.js");
+  profiles.add("alt");
+  const home = process.env.MULTI_CLAWD_USER_HOME;
+  const standIn = tmp("multi-clawd-standin-");
+  const key = (account, dir) => path.join(account === "main" ? main : paths.codeDir(account), "projects", chats.projectKey(dir));
+  const { id } = markedChat(paths, home, "uuid-main");
+  oneSetup({ main: usage(10), alt: usage(30) });
+  // a fresh start, then a usage limit: both runs land in the stand-in, never in home
+  let out = launcher(["claude", "fix it"], { FAKE_LIMITED: "main", MULTI_CLAWD_HOME_STANDIN: standIn }, home);
+  assert.equal(out.status, 0, out.stderr);
+  assert.match(out.stderr, /continuing in .*multi-clawd-standin-.* \(home folder can't stay trusted\)/);
+  const moved = out.stdout.match(/RAN alt --resume ([0-9a-f-]{36})/);
+  assert.ok(moved, out.stdout);
+  assert.ok(fs.existsSync(path.join(key("main", standIn), "session-new.jsonl")), "the first run was in the stand-in");
+  assert.ok(fs.existsSync(path.join(key("alt", standIn), `${moved[1]}.jsonl`)), "the relaunch after the limit was in the stand-in");
+  assert.ok(!fs.existsSync(path.join(key("main", home), "session-new.jsonl")));
+  // a chat from home is copied over (same account, same id) and resumed there
+  oneSetup({ main: usage(10), alt: usage(30) });
+  out = launcher(["claude", "--resume", id], { MULTI_CLAWD_HOME_STANDIN: standIn }, home);
+  assert.equal(out.status, 0, out.stderr);
+  assert.match(out.stdout, new RegExp(`RAN main --resume ${id}`));
+  assert.ok(fs.existsSync(path.join(key("main", standIn), `${id}.jsonl`)));
+  // -c continues home's newest chat, not the stand-in's
+  fs.utimesSync(path.join(key("main", home), `${id}.jsonl`), new Date(), new Date(Date.now() + 60000));
+  out = launcher(["claude", "-c"], { MULTI_CLAWD_HOME_STANDIN: standIn }, home);
+  assert.equal(out.status, 0, out.stderr);
+  assert.match(out.stdout, new RegExp(`RAN main --resume ${id}`));
+  // any other folder is left as it is
+  out = launcher(["claude", "fix it"], { MULTI_CLAWD_HOME_STANDIN: standIn });
+  assert.doesNotMatch(out.stderr, /continuing in/);
+});
+
 test("a terminal that inherited a Claude Code session's tool environment gets a clean one", async () => {
   const { dropLeakedSession } = await import("../src/one.js");
   const leaked = { PATH: "p", CLAUDECODE: "1", CLAUDE_CODE_SESSION_ID: "x", CLAUDE_PID: "9", CLAUDE_CONFIG_DIR: "d",
