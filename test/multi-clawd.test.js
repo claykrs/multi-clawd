@@ -1046,3 +1046,58 @@ test("goal --help prints usage instead of starting a lead, and other flags are r
   assert.notEqual(bad.status, 0);
   assert.match(bad.stderr, /Unknown option "--bogus"/);
 });
+
+// Claude Code marks a chat with the login holding it and asks before another login resumes it
+function markedChat(paths, dir, owner) {
+  const chats = path.join(main, "projects", path.resolve(dir).replace(/[^A-Za-z0-9]/g, "-"));
+  fs.mkdirSync(chats, { recursive: true });
+  const id = "11111111-2222-3333-4444-555555555555";
+  fs.writeFileSync(path.join(chats, `${id}.jsonl`), `${JSON.stringify({ type: "user", sessionId: id })}\n${JSON.stringify({ type: "session-owner", accountUuid: owner, organizationUuid: "org", sessionId: id })}\n`);
+  const login = (file, uuid) => fs.writeFileSync(file, JSON.stringify({ ...(fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, "utf8")) : {}), oauthAccount: { accountUuid: uuid } }));
+  login(process.env.MULTI_CLAWD_MAIN_CODE_JSON, "uuid-main");
+  login(path.join(paths.codeDir("alt"), ".claude.json"), "uuid-alt");
+  return { id, file: path.join(chats, `${id}.jsonl`) };
+}
+
+test("claimChat: a chat marked with another login is forked without the mark; its own login resumes it as is", async () => {
+  const { profiles, paths } = await load();
+  const chats = await import("../src/chats.js");
+  profiles.add("alt");
+  const dir = tmp("multi-clawd-cwd-");
+  const { id, file } = markedChat(paths, dir, "uuid-main");
+  const accounts = ["main", "alt"];
+  assert.equal(chats.chatMark(file), "uuid-main");
+  assert.equal(chats.chatOwner({ dir, id, accounts }), "main");
+  assert.equal(chats.claimChat({ account: "main", dir, id, accounts }), id);
+  const fresh = chats.claimChat({ account: "alt", dir, id, accounts });
+  assert.notEqual(fresh, id);
+  const copy = path.join(paths.codeDir("alt"), "projects", chats.projectKey(dir), `${fresh}.jsonl`);
+  assert.equal(chats.chatMark(copy), null, "the copy carries no owner mark, so alt resumes it without asking");
+  assert.match(fs.readFileSync(copy, "utf8"), new RegExp(fresh));
+  // marked as alt but kept in main's folder: alt's own chat, copied over under the same id
+  const dir2 = tmp("multi-clawd-cwd-");
+  const other = markedChat(paths, dir2, "uuid-alt");
+  assert.equal(chats.claimChat({ account: "alt", dir: dir2, id: other.id, accounts }), other.id);
+  assert.ok(fs.existsSync(path.join(paths.codeDir("alt"), "projects", chats.projectKey(dir2), `${other.id}.jsonl`)));
+});
+
+test("claude --resume stays on the chat's own account while it has usage, else forks onto the one with usage: never the account prompt", async () => {
+  const { profiles, paths } = await load();
+  profiles.add("alt");
+  const cwd = tmp("multi-clawd-cwd-");
+  const { id } = markedChat(paths, cwd, "uuid-main");
+  oneSetup({ main: usage(40), alt: usage(10) });
+  let out = launcher(["claude", "--resume", id], {}, cwd);
+  assert.equal(out.status, 0, out.stderr);
+  assert.match(out.stdout, new RegExp(`RAN main --resume ${id}`), "alt has more left, but main owns the chat and isn't out");
+  oneSetup({ main: usage(100), alt: usage(10) });
+  out = launcher(["claude", "--resume", id], {}, cwd);
+  assert.equal(out.status, 0, out.stderr);
+  const moved = out.stdout.match(/RAN alt --resume ([0-9a-f-]{36})/);
+  assert.ok(moved && moved[1] !== id, out.stdout);
+  // an account named outright (multi-clawd run alt --resume ...) gets a fork too
+  out = launcher(["run", "alt", "--resume", id], {}, cwd);
+  assert.equal(out.status, 0, out.stderr);
+  assert.doesNotMatch(out.stdout, new RegExp(`--resume ${id}`));
+  assert.match(out.stdout, /RAN alt --resume [0-9a-f-]{36}/);
+});

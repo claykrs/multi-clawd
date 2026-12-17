@@ -10,7 +10,7 @@ import { spawn, spawnSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { configDir, moveChat, projectKey } from "./chats.js";
+import { chatOwner, claimChat, configDir, moveChat, projectKey } from "./chats.js";
 import { accounts } from "./crew.js";
 import { resetTime } from "./agent.js";
 import { appHome, binDir, isWindows, samePlace } from "./paths.js";
@@ -405,7 +405,14 @@ export async function launch({ forced = null, args = [], before = () => {} }) {
     return passThrough(args, cwd, env);
   }
   let account = forced;
-  if (!account) account = pickAccount(names, await usageOf(names));
+  const at = args.findIndex((a) => a === "--resume" || a === "-r");
+  const resumed = at >= 0 && args[at + 1] && !args[at + 1].startsWith("-") ? args[at + 1] : null;
+  if (!account) {
+    const usage = await usageOf(names);
+    // a resumed chat stays on the account it is marked with while that one has usage left
+    const owner = resumed && chatOwner({ dir: cwd, id: resumed, accounts: names });
+    account = owner && !limitedUntil(usage[owner]) ? owner : pickAccount(names, usage);
+  }
   if (process.env.MULTI_CLAWD_VERBOSE) say(`${c.dim("claude on")} ${badge(account)}`);
   // moving needs the terminal: a -p run with a piped prompt can't be replayed
   const watch = Boolean(process.env.MULTI_CLAWD_ONE_WATCH) || (process.stdin.isTTY && process.stdout.isTTY && !isPrint(args));
@@ -414,6 +421,14 @@ export async function launch({ forced = null, args = [], before = () => {} }) {
   let waiting = false;
   process.on("SIGINT", () => waiting && process.exit(130));
   let runArgs = args;
+  if (resumed) {
+    // resuming a chat another login holds would stop at Claude Code's "belongs to another account" screen
+    let id = resumed;
+    try {
+      id = claimChat({ account, dir: cwd, id: resumed, accounts: names });
+    } catch {}
+    runArgs = args.map((a, i) => (i === at + 1 ? id : a));
+  }
   const limitedAt = {}; // account -> when its limit lifts, as Claude Code said
   for (;;) {
     before(account);

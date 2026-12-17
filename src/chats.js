@@ -28,9 +28,59 @@ export function latestChat(account, dir) {
   return newest;
 }
 
+const chatFile = (account, dir, id) => path.join(configDir(account), "projects", projectKey(dir), `${id}.jsonl`);
+
+// The Claude account an account's login is (oauthAccount.accountUuid in its .claude.json), or null.
+export function accountUuid(account) {
+  const file = !account || account === "main" ? mainCode().json : path.join(codeDir(account), ".claude.json");
+  try {
+    return JSON.parse(fs.readFileSync(file, "utf8")).oauthAccount?.accountUuid || null;
+  } catch {
+    return null;
+  }
+}
+
+// Claude Code writes a {"type":"session-owner","accountUuid":...} line into a chat for the login that
+// holds it, and when another login resumes it, shows "This session belongs to another account" and
+// waits for a choice. The chat's latest mark, or null.
+export function chatMark(file) {
+  let mark = null;
+  let text = "";
+  try {
+    text = fs.readFileSync(file, "utf8");
+  } catch {}
+  for (const line of text.split("\n")) {
+    if (!line.includes('"session-owner"')) continue;
+    try {
+      const entry = JSON.parse(line);
+      if (entry.type === "session-owner" && entry.accountUuid) mark = entry.accountUuid;
+    } catch {}
+  }
+  return mark;
+}
+
+// The account (of `accounts`) whose login chat `id` in `dir` is marked with, or null.
+export function chatOwner({ dir, id, accounts }) {
+  const file = accounts.map((a) => chatFile(a, dir, id)).find((f) => fs.existsSync(f));
+  const mark = file && chatMark(file);
+  return (mark && accounts.find((a) => accountUuid(a) === mark)) || null;
+}
+
+// The id `account` can --resume chat `id` under without that screen: the same id when the chat is
+// unmarked or marked with this account's login (copied over if it's only on another account), else
+// a fork on this account, which carries no mark. Unknown chats are left to Claude Code.
+export function claimChat({ account, dir, id, accounts = [] }) {
+  const from = [account, ...accounts.filter((a) => a !== account)].find((a) => fs.existsSync(chatFile(a, dir, id)));
+  if (!from) return id;
+  const mark = chatMark(chatFile(from, dir, id));
+  if (mark && mark !== accountUuid(account)) return moveChat({ from, to: account, dir, id, fork: true });
+  return from === account ? id : moveChat({ from, to: account, dir, id });
+}
+
 // Copy the chat into `to`. Returns its session id, for `claude --resume`.
+// A fork may stay on the same account (a copy without the mark).
 export function moveChat({ from, to, dir, id, fork = false }) {
-  if ((from || "main") === (to || "main")) throw new Error("That chat is already on that account.");
+  if (!fork && (from || "main") === (to || "main")) throw new Error("That chat is already on that account.");
   const chat = id ? { id, file: path.join(configDir(from), "projects", projectKey(dir), `${id}.jsonl`) } : latestChat(from, dir);
   if (!chat || !fs.existsSync(chat.file)) {
     throw new Error(`${from || "main"} has no chat in ${dir}. Run it from the folder the chat was in.`);
