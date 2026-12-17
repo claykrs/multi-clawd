@@ -1160,3 +1160,14 @@ test("claude --resume stays on the chat's own account while it has usage, else f
   assert.doesNotMatch(out.stdout, new RegExp(`--resume ${id}`));
   assert.match(out.stdout, /RAN alt --resume [0-9a-f-]{36}/);
 });
+
+test("a terminal that inherited a Claude Code session's tool environment gets a clean one", async () => {
+  const { dropLeakedSession } = await import("../src/one.js");
+  const leaked = { PATH: "p", CLAUDECODE: "1", CLAUDE_CODE_SESSION_ID: "x", CLAUDE_PID: "9", CLAUDE_CONFIG_DIR: "d",
+    NO_COLOR: "1", GIT_EDITOR: "true", MULTI_CLAWD_ONE: "sam", CLAUDE_AUTOCOMPACT_PCT_OVERRIDE: "75" };
+  assert.deepEqual(dropLeakedSession(leaked, true), { PATH: "p", CLAUDE_AUTOCOMPACT_PCT_OVERRIDE: "75" });
+  // inside a session (its tools have no terminal) nothing changes, and neither does a person's own NO_COLOR
+  assert.equal(dropLeakedSession(leaked, false), leaked);
+  const own = { PATH: "p", NO_COLOR: "1" };
+  assert.equal(dropLeakedSession(own, true), own);
+});

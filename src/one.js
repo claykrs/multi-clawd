@@ -386,9 +386,28 @@ async function waitUntil(until, line) {
 
 // `claude ...`: forced = the account to start on (null: the one with the most usage left).
 // before(account) runs before each start (to sync a profile's setup).
+// A terminal opened by a command inside a Claude Code session (a new Windows Terminal tab, say) inherits
+// that session's tool environment: CLAUDECODE, its config folder, NO_COLOR=1, GIT_EDITOR=true. Typed there,
+// `claude` would think it runs inside a session (no account switching) and draw without colors. A real
+// terminal on both ends means a person typed it, so drop what leaked.
+export function dropLeakedSession(env, tty) {
+  if (!tty || !env.CLAUDECODE) return env;
+  const out = { ...env };
+  for (const key of Object.keys(out)) {
+    if (key === "CLAUDECODE" || key.startsWith("CLAUDE_CODE_") || key.startsWith("MULTI_CLAWD_ONE") || key === "MULTI_CLAWD_SWITCH" ||
+      ["CLAUDE_PID", "CLAUDE_EFFORT", "CLAUDE_CONFIG_DIR", "NO_COLOR"].includes(key)) delete out[key];
+  }
+  if (out.GIT_EDITOR === "true") delete out.GIT_EDITOR;
+  return out;
+}
+
 export async function launch({ forced = null, args = [], before = () => {} }) {
   const cwd = process.cwd();
   const names = accounts();
+  const clean = dropLeakedSession(process.env, Boolean(process.stdin.isTTY && process.stdout.isTTY));
+  if (clean !== process.env) {
+    for (const key of Object.keys(process.env)) if (!(key in clean)) delete process.env[key];
+  }
   // inside a Claude Code session (its shell, an agent): plain `claude` stays on
   // that session's account, as it did before; a config folder that's none of
   // the accounts' is left as it is
