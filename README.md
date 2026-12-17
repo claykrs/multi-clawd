@@ -60,7 +60,7 @@ Each agent is a full Claude Code session, the same as the agents Claude Code sta
 - **On another account first.** Agents run on your other Claude accounts, so the lead's usage lasts. With just one account, they share it.
 - **Tested before it lands.** Agents run the project's tests and say what passed; the lead doesn't merge work whose tests didn't pass, and sends it back to fix instead.
 - **Never in each other's way.** Every agent works in its own git worktree and branch (`crew/<id>`), started from the lead's branch. Agents can use their own subagents, but they can't start crews of their own.
-- **Usage limits hand off.** When an agent's account runs out, its work so far is committed and its conversation moves to the next account with usage left, which carries on where it stopped.
+- **Usage limits hand off.** When an agent's account runs out, its work so far is committed and its conversation moves to the next account with usage left, which carries on where it stopped. When every account is out, it waits for the reset time Claude Code states and carries on then.
 - **Everyone knows the plan.** The lead keeps a short **handoff note** (the goal, decisions, what's next). Every agent gets it with its task, and a new chat, or another account after a limit, picks up where the last lead stopped. Agents keep running if you close the chat.
 - **Ready to run.** Files git ignores but agents need, like `.env`, come along if the project lists them in `.worktreeinclude` (the same file Claude Code's own worktrees use).
 
@@ -98,6 +98,9 @@ multi-clawd add work
 
 `multi-clawd one on` makes `claude` itself start Claude Code on whichever account has the most usage left (lowest 5-hour %, then lowest weekly %, skipping accounts at their limit). When the session hits its usage limit, it ends and carries on in the same terminal on the other account (`--resume` of the same conversation), or counts down to the first reset when every account is out. Name accounts with `multi-clawd label main john` to get `claude-john`, which starts on that account. Inside a Claude Code session, `claude` stays on that session's account. `multi-clawd one off` puts plain `claude` back.
 
+- **`/switch <name>`** in any chat started with `claude` or `claude-<name>`: the session ends and goes on, same conversation, as that account, in the same window.
+- **Each account can look different.** An `account-settings.json` in an account's config folder (`~/.claude` for main) is applied on top of the shared settings when it starts, for example `{"theme": "custom:vivid-blue"}` so you can tell accounts apart at a glance.
+
 ## `doctor` catches the mix-ups
 
 `multi-clawd doctor` checks for shortcuts and commands pointing at an old Claude, the commands folder dropping off your `PATH`, `/multi-clawd` going missing, **a profile signed in to the same account as another** (the usual "why am I on the wrong account?"), and profiles not signed in yet. `--fix` repairs what it safely can.
@@ -122,6 +125,7 @@ multi-clawd add work
 | `multi-clawd one on\|off` | `claude` = Claude Code on the account with the most usage left, moving at a limit |
 | `multi-clawd label <account> <name>` | call an account `<name>`, with a `claude-<name>` command |
 | `multi-clawd move <name>` | Continue this folder's latest chat on another account (`--from <name>`) |
+| `/switch <name>` (in a chat) | This chat goes on as that account, in the same window |
 | `multi-clawd doctor [--fix]` | Find and repair what drifted |
 | `multi-clawd remove <name>` | Delete a profile (`--keep-data` keeps its files) |
 | `multi-clawd uninstall` | Remove every command, shortcut and `/multi-clawd` (`--delete-data` too) |

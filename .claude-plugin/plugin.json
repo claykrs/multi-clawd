@@ -1,6 +1,6 @@
 {
   "name": "multi-clawd",
-  "version": "0.8.0",
+  "version": "0.9.0",
   "description": "Type /multi-clawd in any Claude Code chat and it leads a crew of agents working in parallel, each in its own git worktree. Install the multi-clawd program too to run agents on your other Claude accounts.",
   "author": {
     "name": "claykrs",

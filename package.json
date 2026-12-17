@@ -1,6 +1,6 @@
 {
   "name": "multi-clawd",
-  "version": "0.8.0",
+  "version": "0.9.0",
   "description": "Multi-Claude for Claude Code: type /multi-clawd in any chat and it leads a crew of Claude agents working in parallel, on your other Claude accounts. Plus separate Claude accounts side by side.",
   "type": "module",
   "bin": {
