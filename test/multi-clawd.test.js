@@ -988,7 +988,7 @@ test("at its usage limit, the session moves to the other account with --resume",
   assert.equal(out.status, 0, out.stderr);
   assert.match(out.stdout, /RAN main --model opus fix it/);
   assert.match(out.stderr, /→ jane \(john at limit, resets \d+:\d\d[ap]m\)/);
-  assert.match(out.stdout, /RAN alt --model opus --resume session-new Usage moved from john to jane .*Carry on/);
+  assert.match(out.stdout, /RAN alt --model opus --resume [0-9a-f-]{36} Usage moved from john to jane .*Carry on/);
   // the next claude knows john is out
   assert.equal(JSON.parse(fs.readFileSync(path.join(process.env.MULTI_CLAWD_HOME, "cache", "usage-main.json"), "utf8")).five_hour.used_percentage, 100);
 });
@@ -1005,7 +1005,7 @@ test("/switch ends the session and resumes the same chat on the other account; e
   assert.equal(out.status, 0, out.stderr);
   assert.match(out.stdout, /RAN main fix it/);
   assert.match(out.stderr, /→ jane \(switched from john\)/);
-  assert.ok(out.stdout.includes(`RAN alt --settings ${own} --resume session-new`), out.stdout);
+  assert.ok(new RegExp(`RAN alt --settings ${own.replace(/[\\^$.*+?()[\]{}|]/g, '\\$&')} --resume [0-9a-f-]{36}`).test(out.stdout), out.stdout);
   // outside a launcher there is nobody to ask
   const alone = spawnSync(process.execPath, [CLI, "switch", "jane"], { env: { ...launcherEnv(), MULTI_CLAWD_SWITCH: "" }, encoding: "utf8" });
   assert.notEqual(alone.status, 0);

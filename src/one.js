@@ -421,13 +421,14 @@ export async function launch({ forced = null, args = [], before = () => {} }) {
     if (result.switched) {
       resetTerminal();
       const { to, sessionId } = result.switched;
+      let resume = sessionId;
       if (to !== account && sessionId) {
         try {
-          moveChat({ from: account, to, dir: cwd, id: sessionId });
+          resume = moveChat({ from: account, to, dir: cwd, id: sessionId, fork: true });
         } catch {}
       }
       say(`${c.cyan("→")} ${badge(to)} ${c.dim(`(switched from ${labelOf(account)})`)}`);
-      runArgs = sessionId ? [...keptFlags(args), "--resume", sessionId] : keptFlags(args);
+      runArgs = resume ? [...keptFlags(args), "--resume", resume] : keptFlags(args);
       account = to;
       continue;
     }
@@ -458,16 +459,17 @@ export async function launch({ forced = null, args = [], before = () => {} }) {
       next = soonest;
       say(`${c.cyan("→")} ${badge(next)} ${c.dim("(usage is back)")}`);
     }
+    let resume = sessionId;
     if (next !== from) {
       try {
-        moveChat({ from, to: next, dir: cwd, id: sessionId });
+        resume = moveChat({ from, to: next, dir: cwd, id: sessionId, fork: true });
       } catch {}
     }
     const message =
       next === from
         ? "Usage limit has reset. Carry on where you left off."
         : `Usage moved from ${labelOf(from)} to ${labelOf(next)} (${labelOf(from)} hit its usage limit). Carry on where you left off.`;
-    runArgs = [...keptFlags(args), "--resume", sessionId, message];
+    runArgs = [...keptFlags(args), "--resume", resume, message];
     account = next;
   }
 }
