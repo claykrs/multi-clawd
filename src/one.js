@@ -301,21 +301,54 @@ function sessionOf(account, pid) {
   }
 }
 
+// An account's own settings on top of the shared ones (its theme, say): the
+// account-settings.json in its config folder, passed with --settings.
+export function accountSettings(account) {
+  const file = path.join(configDir(account), "account-settings.json");
+  return isFile(file) ? ["--settings", file] : [];
+}
+
+// /switch <account>: a session started here asks its launcher, through the file
+// named in its environment, to carry on as another account.
+const switchFile = () => path.join(appHome(), "switch", `${process.pid}.json`);
+export function requestSwitch(to) {
+  const file = process.env.MULTI_CLAWD_SWITCH;
+  if (!file) throw new Error("This Claude Code wasn't started with claude or claude-<name>, so it can't switch accounts.");
+  fs.writeFileSync(file, JSON.stringify({ to }));
+}
+
 // Runs Claude Code once as `account`. Resolves { code } when it exits on its
-// own, or { limit } after ending it because the session hit its usage limit.
+// own, { limit } after ending it because the session hit its usage limit, or
+// { switched } after ending it because the session asked for another account.
 function runOnce(account, args, { watch, cwd }) {
   return new Promise((resolve) => {
-    const env = { ...process.env, MULTI_CLAWD_ONE: account };
+    const asks = switchFile();
+    fs.mkdirSync(path.dirname(asks), { recursive: true });
+    fs.rmSync(asks, { force: true });
+    const env = { ...process.env, MULTI_CLAWD_ONE: account, MULTI_CLAWD_SWITCH: asks };
     if (account === "main") delete env.CLAUDE_CONFIG_DIR;
     else env.CLAUDE_CONFIG_DIR = configDir(account);
     let child;
     try {
       // the terminal itself, untouched: Claude Code's screen, colors, resizing and Ctrl+C work as without multi-clawd
-      child = spawnClaude(args, { cwd, env, stdio: "inherit", windowsHide: !process.stdout.isTTY });
+      child = spawnClaude([...accountSettings(account), ...args], { cwd, env, stdio: "inherit", windowsHide: !process.stdout.isTTY });
     } catch (error) {
       say(`${c.red("✗")} ${error.message}`);
       return resolve({ code: 1 });
     }
+    let switched = null;
+    const asked = setInterval(() => {
+      let to;
+      try {
+        to = JSON.parse(fs.readFileSync(asks, "utf8")).to;
+      } catch {
+        return;
+      }
+      fs.rmSync(asks, { force: true });
+      if (!to || switched) return;
+      switched = { to, sessionId: sessionOf(account, child.pid) };
+      stop(child);
+    }, Number(process.env.MULTI_CLAWD_WATCH_MS) || 400);
     let limit = null;
     const unwatch = watch
       ? watchTranscripts(path.join(configDir(account), "projects", projectKey(cwd)), () => sessionOf(account, child.pid), (hit) => {
@@ -325,12 +358,15 @@ function runOnce(account, args, { watch, cwd }) {
       : () => {};
     child.on("error", (error) => {
       unwatch();
+      clearInterval(asked);
       say(`${c.red("✗")} Couldn't start Claude Code: ${error.message}`);
       resolve({ code: 1 });
     });
     child.on("exit", (code, signal) => {
       unwatch();
-      resolve(limit ? { limit } : { code: code ?? (signal ? 1 : 0) });
+      clearInterval(asked);
+      fs.rmSync(asks, { force: true });
+      resolve(switched ? { switched } : limit ? { limit } : { code: code ?? (signal ? 1 : 0) });
     });
   });
 }
@@ -382,6 +418,19 @@ export async function launch({ forced = null, args = [], before = () => {} }) {
   for (;;) {
     before(account);
     const result = await runOnce(account, runArgs, { watch, cwd });
+    if (result.switched) {
+      resetTerminal();
+      const { to, sessionId } = result.switched;
+      if (to !== account && sessionId) {
+        try {
+          moveChat({ from: account, to, dir: cwd, id: sessionId });
+        } catch {}
+      }
+      say(`${c.cyan("→")} ${badge(to)} ${c.dim(`(switched from ${labelOf(account)})`)}`);
+      runArgs = sessionId ? [...keptFlags(args), "--resume", sessionId] : keptFlags(args);
+      account = to;
+      continue;
+    }
     if (!result.limit) return result.code;
     resetTerminal();
     const { sessionId, resetsAt } = result.limit;

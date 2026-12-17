@@ -72,6 +72,21 @@ export function serverEntry(lead) {
 
 const skillFile = (setup) => path.join(setup.dir, "skills", SKILL_NAME, "SKILL.md");
 const settingsFile = (setup) => path.join(setup.dir, "settings.json");
+const switchFile = (setup) => path.join(setup.dir, "commands", "switch.md");
+
+// /switch <account>: runs `multi-clawd switch` before the prompt reaches Claude, so the launcher
+// ends this session and resumes it on the other account at once.
+export function switchText() {
+  return `---
+description: Carry on this chat on another Claude account (multi-clawd)
+argument-hint: <account>
+allowed-tools: Bash
+---
+!\`"${process.execPath}" "${CLI}" switch $ARGUMENTS\`
+
+The line above is multi-clawd's answer. If it says it is switching, reply with nothing. Otherwise say in one sentence what went wrong.
+`;
+}
 
 // The account badge: Claude Code's status line shows which account you're on
 // and how the crew is doing. Only set when you have no status line of your own.
@@ -103,6 +118,11 @@ export function problems(setup) {
     if (skill !== skillText()) out.push(skill === null ? "skill" : "skill (out of date)");
     if (JSON.stringify(current) !== JSON.stringify(serverEntry(setup.lead))) out.push(current ? "crew tools (out of date)" : "crew tools");
   }
+  let sw = null;
+  try {
+    sw = fs.readFileSync(switchFile(setup), "utf8");
+  } catch {}
+  if (sw !== switchText()) out.push(sw === null ? "/switch" : "/switch (out of date)");
   const settings = readJson(settingsFile(setup));
   const line = settings?.statusLine;
   if (!line) out.push("account badge");
@@ -117,6 +137,8 @@ export function install(setup) {
     fs.mkdirSync(path.dirname(skillFile(setup)), { recursive: true });
     fs.writeFileSync(skillFile(setup), skillText());
   }
+  fs.mkdirSync(path.dirname(switchFile(setup)), { recursive: true });
+  fs.writeFileSync(switchFile(setup), switchText());
   // Claude Code writes this file all the time: read it right before writing,
   // change only our entry, and leave a file we can't parse alone
   let config = {};
@@ -140,6 +162,7 @@ export function install(setup) {
 
 export function uninstall(setup) {
   fs.rmSync(path.dirname(skillFile(setup)), { recursive: true, force: true });
+  fs.rmSync(switchFile(setup), { force: true });
   const config = readJson(setup.json);
   if (config?.mcpServers?.crew) {
     delete config.mcpServers.crew;

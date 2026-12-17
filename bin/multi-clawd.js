@@ -40,6 +40,7 @@ ${c.bold("Accounts")}
   multi-clawd one on|off       make ${c.cyan("claude")} do that, and move a session to another account at its limit
   multi-clawd label ${c.cyan("<account> <name>")}  call an account by another name, with a claude-<name> command
   multi-clawd move ${c.cyan("<name>")}      continue this folder's latest chat on another account
+  /switch ${c.cyan("<name>")}               inside Claude Code: this chat goes on as that account, in the same window
       --from ${c.cyan("<name>")}             the account the chat is on now (default: main)
 
 ${c.bold("A crew of agents")} ${c.dim("(inside a git repo)")}
@@ -94,6 +95,8 @@ async function main(argv) {
       return goal(rest);
     case "move":
       return move(rest, flags);
+    case "switch":
+      return switchTo(rest);
     case "clean":
       return clean(flags);
     case "lead":
@@ -518,6 +521,14 @@ function move(rest, flags) {
   ok(`Copied ${from}'s chat ${c.dim(session)} to ${c.bold(to)}. It stays on ${from} too.`);
   if (flags.has("--no-open")) return console.log(`Continue it with: ${c.cyan(`${to === "main" ? "claude" : `claude-${to}`} --resume ${session}`)}`);
   return run(to, ["--resume", session]);
+}
+
+// /switch <name> inside a Claude Code session: it ends and goes on, same chat, as that account
+function switchTo(rest) {
+  const account = rest[0] && one.accountNamed(rest[0]);
+  if (!account) throw new Error("Switch to which account? For example: /switch john");
+  one.requestSwitch(account);
+  ok(`Switching to ${c.bold(one.labelOf(account))}: this chat goes on there in a moment.`);
 }
 
 async function clean(flags) {

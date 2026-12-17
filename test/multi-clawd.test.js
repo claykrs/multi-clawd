@@ -993,6 +993,25 @@ test("at its usage limit, the session moves to the other account with --resume",
   assert.equal(JSON.parse(fs.readFileSync(path.join(process.env.MULTI_CLAWD_HOME, "cache", "usage-main.json"), "utf8")).five_hour.used_percentage, 100);
 });
 
+test("/switch ends the session and resumes the same chat on the other account; each account's own settings apply", async () => {
+  const { profiles, paths } = await load();
+  profiles.add("alt");
+  oneSetup({ main: usage(10), alt: usage(30) });
+  execFileSync(process.execPath, [CLI, "label", "main", "john"], { env: launcherEnv(), stdio: "pipe" });
+  execFileSync(process.execPath, [CLI, "label", "alt", "jane"], { env: launcherEnv(), stdio: "pipe" });
+  const own = path.join(paths.codeDir("alt"), "account-settings.json");
+  fs.writeFileSync(own, JSON.stringify({ theme: "custom:vivid-jane" }));
+  const out = launcher(["claude", "fix it"], { FAKE_SWITCH_TO: "alt" });
+  assert.equal(out.status, 0, out.stderr);
+  assert.match(out.stdout, /RAN main fix it/);
+  assert.match(out.stderr, /→ jane \(switched from john\)/);
+  assert.ok(out.stdout.includes(`RAN alt --settings ${own} --resume session-new`), out.stdout);
+  // outside a launcher there is nobody to ask
+  const alone = spawnSync(process.execPath, [CLI, "switch", "jane"], { env: { ...launcherEnv(), MULTI_CLAWD_SWITCH: "" }, encoding: "utf8" });
+  assert.notEqual(alone.status, 0);
+  assert.match(alone.stderr + alone.stdout, /can't switch/);
+});
+
 test("when both accounts are out, claude counts down to the first reset, then carries on", async () => {
   const { profiles } = await load();
   profiles.add("alt");

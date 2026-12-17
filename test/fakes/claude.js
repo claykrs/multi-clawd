@@ -7,6 +7,7 @@
 //                           the transcript, and if the account is in FAKE_LIMITED (and this isn't a
 //                           --resume), write Claude Code's usage-limit line (resetting at FAKE_RESETS_AT,
 //                           epoch seconds) and stay open until ended; else exit with FAKE_EXIT
+//   FAKE_SWITCH_TO=alt      (interactive) ask the launcher to switch this session to that account, as /switch does
 import fs from "node:fs";
 import path from "node:path";
 
@@ -44,6 +45,13 @@ if (process.env.FAKE_INTERACTIVE) {
     const line = { type: "assistant", timestamp, sessionId: "other", message: { content: [{ type: "text", text: "You've hit your 5-hour limit" }] }, apiError: "usage_limit_reached" };
     setTimeout(() => fs.writeFileSync(path.join(chats, "other.jsonl"), `${JSON.stringify(line)}\n`), 300);
     setTimeout(() => process.exit(0), 1500);
+  } else if (!resume && process.env.FAKE_SWITCH_TO) {
+    // /switch: the session asks its launcher for another account, then waits to be ended
+    const sessions = path.join(dir || process.env.MULTI_CLAWD_MAIN_CODE_DIR, "sessions");
+    fs.mkdirSync(sessions, { recursive: true });
+    for (const pid of [process.pid, process.ppid]) fs.writeFileSync(path.join(sessions, `${pid}.json`), JSON.stringify({ pid, sessionId: session }));
+    setTimeout(() => fs.writeFileSync(process.env.MULTI_CLAWD_SWITCH, JSON.stringify({ to: process.env.FAKE_SWITCH_TO })), 200);
+    setInterval(() => {}, 1000);
   } else
   if (!resume && (process.env.FAKE_LIMITED || "").split(",").includes(account)) {
     const resetsAt = Number(process.env.FAKE_RESETS_AT) || Math.floor(Date.now() / 1000) + 3600;
