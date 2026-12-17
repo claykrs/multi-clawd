@@ -1,7 +1,8 @@
 // Find what drifted and, with --fix, repair what can be repaired safely.
 import fs from "node:fs";
+import path from "node:path";
 import * as chat from "./chat.js";
-import { codeDir, desktopDir, findDesktop, isWindows } from "./paths.js";
+import { codeDir, desktopDir, findDesktop, isWindows, mainCode } from "./paths.js";
 import { codeAccount, mainAccount } from "./profiles.js";
 import * as registry from "./registry.js";
 import { addToPath, onPath, staleOneShims, staleShims, writeOneShims, writeShims } from "./shims.js";
@@ -79,6 +80,29 @@ export function doctor({ fix = false } = {}) {
     if (stale.length) {
       report(name, `Terminal command${stale.length > 1 ? "s are" : " is"} missing or out of date`, () =>
         writeShims(name, profile, app),
+      );
+    }
+  }
+  // settings.json is meant to be one hard-linked file across your setup and the
+  // profiles; an editor that saves by replacing the file quietly breaks the link
+  const fileId = (file) => {
+    const st = fs.statSync(file, { throwIfNoEntry: false });
+    return st ? `${st.dev}:${st.ino}` : null;
+  };
+  const shared = path.join(mainCode().dir, "settings.json");
+  const owners = [["main", shared], ...names.filter((n) => reg.profiles[n].code).map((n) => [n, path.join(codeDir(n), "settings.json")])];
+  const groups = new Map();
+  for (const [owner, file] of owners) {
+    const id = fileId(file);
+    if (id) groups.set(id, [...(groups.get(id) || []), owner]);
+  }
+  if ([...groups.values()].some((g) => g.length > 1)) {
+    const keep = [...groups.values()].find((g) => g.includes("main")) || [...groups.values()].sort((a, b) => b.length - a.length)[0];
+    for (const [owner, file] of owners) {
+      if (keep.includes(owner) || !fileId(file)) continue;
+      report(
+        owner === "main" ? null : owner,
+        `settings.json is no longer hard-linked to the shared one (${owner === "main" ? shared : file} is its own file now). Re-link it: delete that file, then run: ${isWindows ? `mklink /H "${file}" "${shared}"` : `ln "${shared}" "${file}"`}`,
       );
     }
   }
