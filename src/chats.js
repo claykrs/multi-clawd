@@ -47,10 +47,10 @@ export function moveChat({ from, to, dir, id, fork = false }) {
   }
   // fork (an interactive session moving): Claude Code marks a chat with the account it started on
   // and asks before another account continues it. So the other account gets its own copy under a
-  // new id, word for word, minus that mark: nothing is lost or summarized, and it resumes without asking.
+  // new id, word for word, minus that mark (and the remote-control link that names the owner too): nothing is lost or summarized, and it resumes without asking.
   const fresh = crypto.randomUUID();
   fs.mkdirSync(target, { recursive: true });
-  const lines = fs.readFileSync(chat.file, "utf8").split("\n").filter((line) => !line.includes('"type":"session-owner"'));
+  const lines = fs.readFileSync(chat.file, "utf8").split("\n").filter((line) => !/"type":"(session-owner|bridge-session)"/.test(line));
   fs.writeFileSync(path.join(target, `${fresh}.jsonl`), lines.join("\n").split(chat.id).join(fresh));
   const extras = chat.file.slice(0, -6);
   if (fs.existsSync(extras)) fs.cpSync(extras, path.join(target, fresh), { recursive: true });
