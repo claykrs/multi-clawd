@@ -16,6 +16,7 @@ import { codeAccount } from "./profiles.js";
 import * as registry from "./registry.js";
 import { readShared, writeAtomic } from "./files.js";
 import { git, repoAt, tryGit } from "./repo.js";
+import { allowedModel, cachedUsage, qualifies, readPlan } from "./plan.js";
 
 export const CLI = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "bin", "multi-clawd.js");
 
@@ -132,6 +133,7 @@ export function accounts({ isSignedIn } = {}) {
 
 // Who should take the next task: the requested account, or whoever is least
 // busy, preferring agents over the lead, and skipping accounts at their limit.
+// With a usage plan, accounts outside it for background work count as at their limit.
 export function pickAccount(repo, { requested, lead, isSignedIn } = {}) {
   const all = accounts({ isSignedIn });
   if (requested) {
@@ -139,8 +141,9 @@ export function pickAccount(repo, { requested, lead, isSignedIn } = {}) {
     return requested;
   }
   const limited = limitedAccounts(repo);
-  const free = all.filter((a) => !limited.has(a));
-  if (free.length === 0) throw new Error(`Every account is at its usage limit (${all.join(", ")}).`);
+  const plan = readPlan();
+  const free = all.filter((a) => !limited.has(a) && (!plan || qualifies(a, cachedUsage(a), plan, { background: true })));
+  if (free.length === 0) throw new Error(`Every account is at its usage limit${plan ? " or held back by the usage plan" : ""} (${all.join(", ")}).`);
   // other accounts first, so the lead's own usage lasts; then the least busy
   const running = listTasks(repo).filter((t) => t.status === "running");
   const load = (a) => (a === lead ? 1000 : 0) + running.filter((t) => t.account === a).length;
@@ -215,7 +218,10 @@ export function copyIncluded(repo, tree) {
 export function createTask(repo, { prompt, title, account, lead, base, isSignedIn, agentType, model }) {
   if (!prompt?.trim()) throw new Error("The task needs a prompt.");
   if (agentType && !SAFE.test(agentType)) throw new Error(`"${agentType}" isn't an agent type name.`);
+  const plan = readPlan();
+  model = model || plan?.models?.crew;
   if (model && !SAFE.test(model)) throw new Error(`"${model}" isn't a model name.`);
+  if (model && !allowedModel(model, plan)) throw new Error(`The usage plan rules out ${model} (models.never).`);
   const id = `${Date.now().toString(36).slice(-5)}${crypto.randomBytes(2).toString("hex")}`;
   const chosen = pickAccount(repo, { requested: account, lead, isSignedIn });
   const branch = `crew/${id}`;

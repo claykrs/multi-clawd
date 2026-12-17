@@ -101,6 +101,22 @@ multi-clawd add work
 - **`/switch <name>`** in any chat started with `claude` or `claude-<name>`: the session ends and goes on, same conversation, as that account, in the same window.
 - **Each account can look different.** An `account-settings.json` in an account's config folder (`~/.claude` for main) is applied on top of the shared settings when it starts, for example `{"theme": "custom:vivid-blue"}` so you can tell accounts apart at a glance.
 
+## Usage plan
+
+An optional `plan.json` in multi-clawd's folder (or the file `MULTI_CLAWD_PLAN` names) says how far each account's usage may go. Without one, everything works as above.
+
+```json
+{"reserve": 25, "fiveHourStop": 85, "spendDownReserve": 10, "spendDownHours": 24,
+ "you": ["main", "alt"], "background": ["alt"],
+ "models": {"chat": "opus", "crew": "sonnet", "never": ["fable"]}}
+```
+
+- **Your chats** (`claude`) start on an account under its 5-hour stop: the first one `you` lists, else the one with the most usage left. They may use the reserve. When every account is past the stop, they pick as without a plan. With no `--model`, they run on `models.chat`.
+- **Background work** (crew agents and `goal`) only uses an account under its 5-hour stop, with more of the week left than `reserve` %, and listed in `background` (when that is set). When an account's week resets within `spendDownHours`, the reserve drops to `spendDownReserve`, so usage that would expire anyway gets used. Agents run on `models.crew` unless the lead names a model. Naming an account outright skips the plan.
+- A model in `models.never` is refused everywhere.
+
+The figures come from the usage cache the hub and status line keep.
+
 ## `doctor` catches the mix-ups
 
 `multi-clawd doctor` checks for shortcuts and commands pointing at an old Claude, the commands folder dropping off your `PATH`, `/multi-clawd` going missing, **a profile signed in to the same account as another** (the usual "why am I on the wrong account?"), and profiles not signed in yet. `--fix` repairs what it safely can.

@@ -15,6 +15,7 @@ import { c, hex, pick, table } from "../src/ui.js";
 import * as repos from "../src/repo.js";
 const { sameDir } = repos;
 import * as crew from "../src/crew.js";
+import { readPlan } from "../src/plan.js";
 import { moveChat } from "../src/chats.js";
 import { parseLine, runAgent } from "../src/agent.js";
 import { LEAD_PROMPT, serve } from "../src/mcp.js";
@@ -391,9 +392,9 @@ Work on this until it's completely done, without asking the user anything: nobod
 
 async function goal(rest) {
   if (rest.some((a) => a === "--help" || a === "-h")) {
-    return console.log(`multi-clawd goal "..." [--as <name>]\n  A lead works on the goal in this repo until it's done, with no chat. --as picks the leading account (default: main).`);
+    return console.log(`multi-clawd goal "..." [--as <name>]\n  A lead works on the goal in this repo until it's done, with no chat. --as picks the leading account (default: main; with a usage plan, an account the plan lets background work use).`);
   }
-  let as = "main";
+  let as = null;
   let text = null;
   for (let i = 0; i < rest.length; i++) {
     if (rest[i] === "--as") as = one.accountNamed(rest[++i]) || rest[i];
@@ -403,6 +404,8 @@ async function goal(rest) {
   }
   if (!text) throw new Error(`What should the crew do? For example: multi-clawd goal "add a shop with tests"`);
   const repo = needRepo();
+  // the lead is background work too: with a usage plan, an account within it
+  as ||= readPlan() ? crew.pickAccount(repo, {}) : "main";
   const env = { ...process.env };
   if (as === "main") delete env.CLAUDE_CONFIG_DIR;
   else {

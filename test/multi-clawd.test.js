@@ -19,6 +19,7 @@ beforeEach(() => {
   process.env.MULTI_CLAWD_NO_PATH = "1";
   process.env.MULTI_CLAWD_NO_SHORTCUTS = "1";
   delete process.env.CLAUDE_CONFIG_DIR; // the shell running the tests may be on a profile
+  delete process.env.MULTI_CLAWD_PLAN; // or have a usage plan
   main = path.join(root, "home", ".claude");
   process.env.MULTI_CLAWD_MAIN_CODE_DIR = main;
   process.env.MULTI_CLAWD_MAIN_CODE_JSON = path.join(root, "home", ".claude.json");
@@ -1171,3 +1172,118 @@ test("a terminal that inherited a Claude Code session's tool environment gets a 
   const own = { PATH: "p", NO_COLOR: "1" };
   assert.equal(dropLeakedSession(own, true), own);
 });
+
+// ---- the usage plan ----
+
+const PLAN = { reserve: 25, fiveHourStop: 85, spendDownReserve: 10, spendDownHours: 24, background: ["alt"], models: { chat: "opus", crew: "sonnet", never: ["fable"] } };
+const writePlan = (plan) => {
+  fs.mkdirSync(process.env.MULTI_CLAWD_HOME, { recursive: true });
+  fs.writeFileSync(path.join(process.env.MULTI_CLAWD_HOME, "plan.json"), JSON.stringify(plan));
+};
+// usage figures whose week resets in weekH hours
+const figures = (five, week = 10, weekH = 72) => ({ five_hour: { used_percentage: five, resets_at: nowS() + 3600 }, seven_day: { used_percentage: week, resets_at: nowS() + weekH * 3600 } });
+function cacheUsage(byName) {
+  const cache = path.join(process.env.MULTI_CLAWD_HOME, "cache");
+  fs.mkdirSync(cache, { recursive: true });
+  for (const [name, u] of Object.entries(byName)) fs.writeFileSync(path.join(cache, `usage-${name}.json`), JSON.stringify(u));
+}
+// a test that runs git keeps the environment's GIT_* variables (a git hook's) away from it
+function withoutGitEnv(fn) {
+  const saved = Object.entries(process.env).filter(([k]) => k.startsWith("GIT_"));
+  for (const [k] of saved) delete process.env[k];
+  return Promise.resolve()
+    .then(fn)
+    .finally(() => Object.assign(process.env, Object.fromEntries(saved)));
+}
+
+test("chats under a usage plan: an account under its 5-hour stop, in the plan's order, reserve or not", async () => {
+  const { pickChatAccount } = await import("../src/one.js");
+  const names = ["main", "alt", "sam"];
+  const plan = { ...PLAN, you: ["main", "sam"] };
+  // no plan: the most usage left, as before
+  assert.equal(pickChatAccount(names, { main: figures(50, 90), alt: figures(20), sam: figures(30) }, null), "alt");
+  // the first listed account under the stop, though others have more left and its week is past the reserve
+  assert.equal(pickChatAccount(names, { main: figures(50, 90), alt: figures(20), sam: figures(30) }, plan), "main");
+  assert.equal(pickChatAccount(names, { main: figures(86), alt: figures(20), sam: figures(30) }, plan), "sam");
+  // listed ones over the stop: one that isn't listed but is under it
+  assert.equal(pickChatAccount(names, { main: figures(90), alt: figures(60), sam: figures(88) }, plan), "alt");
+  // every account over the stop: as without a plan
+  assert.equal(pickChatAccount(names, { main: figures(95), alt: figures(90), sam: figures(88) }, plan), "sam");
+});
+
+test("claude with a usage plan starts where the plan says, on the plan's model unless you name one", async () => {
+  const { profiles } = await load();
+  profiles.add("alt");
+  oneSetup({ main: figures(50, 90), alt: figures(20) });
+  let out = launcher(["claude", "fix it"]); // no plan: as before
+  assert.match(out.stdout, /RAN alt fix it/, out.stderr);
+  writePlan({ ...PLAN, you: ["main"] });
+  out = launcher(["claude", "fix it"]);
+  assert.match(out.stdout, /RAN main --model opus fix it/, out.stderr);
+  out = launcher(["claude", "--model", "sonnet", "fix it"]);
+  assert.match(out.stdout, /RAN main --model sonnet fix it/, out.stderr);
+  assert.doesNotMatch(out.stdout, /opus/);
+  // a model the plan rules out never reaches Claude Code
+  out = launcher(["claude", "--model=claude-fable-5", "fix it"]);
+  assert.notEqual(out.status, 0);
+  assert.match(out.stderr, /usage plan rules out claude-fable-5/);
+  assert.doesNotMatch(out.stdout, /RAN/);
+  // commands that aren't a session get no model
+  out = launcher(["claude", "mcp", "list"]);
+  assert.match(out.stdout, /RAN main mcp list/, out.stderr);
+  assert.doesNotMatch(out.stdout, /--model/);
+  writePlan({ ...PLAN, models: { chat: "fable", never: ["fable"] } });
+  out = launcher(["claude", "fix it"]);
+  assert.match(out.stdout, /RAN alt fix it/, out.stderr);
+});
+
+test("crew tasks under a usage plan keep the reserve and stay on its background accounts", async () => {
+  crewSetup();
+  const { profiles } = await load();
+  const crew = await import("../src/crew.js");
+  profiles.add("alt");
+  profiles.add("work");
+  const repo = { common: tmp("multi-clawd-common-") }; // no tasks recorded
+  cacheUsage({ main: figures(10), alt: figures(10, 80), work: figures(10) });
+  assert.equal(crew.pickAccount(repo, {}), "main"); // no plan: as before
+  writePlan({ ...PLAN, background: ["alt", "work"] });
+  // main isn't a background account, and alt's week is into the reserve
+  assert.equal(crew.pickAccount(repo, {}), "work");
+  cacheUsage({ work: figures(86) }); // over the 5-hour stop
+  assert.throws(() => crew.pickAccount(repo, {}), /usage limit or held back by the usage plan/);
+  // a week that resets within spendDownHours keeps only the spend-down reserve
+  cacheUsage({ alt: figures(10, 80, 10) });
+  assert.equal(crew.pickAccount(repo, {}), "alt");
+  cacheUsage({ alt: figures(10, 95, 10) });
+  assert.throws(() => crew.pickAccount(repo, {}), /usage limit/);
+  // an account asked for outright isn't held back
+  assert.equal(crew.pickAccount(repo, { requested: "main" }), "main");
+});
+
+test("crew tasks take the plan's model unless the lead names one, and never one the plan rules out", () =>
+  withoutGitEnv(async () => {
+    crewSetup();
+    const crew = await import("../src/crew.js");
+    const repo = crew.repoAt(makeRepo());
+    assert.equal(crew.createTask(repo, { prompt: "a", account: "main" }).model, null); // no plan: the account's default
+    writePlan(PLAN);
+    assert.equal(crew.createTask(repo, { prompt: "b", account: "main" }).model, "sonnet");
+    assert.equal(crew.createTask(repo, { prompt: "c", account: "main", model: "haiku" }).model, "haiku");
+    assert.throws(() => crew.createTask(repo, { prompt: "d", account: "main", model: "fable" }), /usage plan rules out fable/);
+    writePlan({ ...PLAN, models: { crew: "fable", never: ["fable"] } });
+    assert.throws(() => crew.createTask(repo, { prompt: "e", account: "main" }), /usage plan rules out fable/);
+  }));
+
+test("goal with a usage plan leads on an account the plan lets background work use", () =>
+  withoutGitEnv(async () => {
+    crewSetup();
+    const { profiles } = await load();
+    profiles.add("alt");
+    cacheUsage({ main: figures(10), alt: figures(10) });
+    const dir = makeRepo();
+    let out = launcher(["goal", "ship it"], {}, dir);
+    assert.match(out.stdout, /main leads game/, out.stderr);
+    writePlan(PLAN);
+    out = launcher(["goal", "ship it"], {}, dir);
+    assert.match(out.stdout, /alt leads game/, out.stderr);
+  }));

@@ -14,6 +14,7 @@ import { chatOwner, claimChat, configDir, moveChat, projectKey } from "./chats.j
 import { accounts } from "./crew.js";
 import { resetTime } from "./agent.js";
 import { appHome, binDir, isWindows, samePlace } from "./paths.js";
+import { allowedModel, qualifies, readPlan, usageFile, used } from "./plan.js";
 import * as registry from "./registry.js";
 import { c, hex } from "./ui.js";
 
@@ -88,7 +89,6 @@ export function accountNamed(text) {
   return null;
 }
 
-const usageFile = (name) => path.join(appHome(), "cache", `usage-${name}.json`);
 const STALE_MS = 10 * 60 * 1000;
 
 function readUsage(name) {
@@ -149,13 +149,6 @@ export async function usageOf(names) {
   );
 }
 
-// A window's used %, or 0 once it has reset.
-function used(window, now) {
-  if (!window || typeof window.used_percentage !== "number") return null;
-  if (window.resets_at && window.resets_at * 1000 <= now) return 0;
-  return window.used_percentage;
-}
-
 // When an account at its limit gets usage back (epoch ms; Infinity if unknown), or 0 if it isn't at its limit.
 export function limitedUntil(usage, now = Date.now()) {
   let until = 0;
@@ -177,6 +170,16 @@ export function pickAccount(names, usage, now = Date.now()) {
     const [x, y] = [score(a), score(b)];
     return x[0] - y[0] || x[1] - y[1];
   })[0];
+}
+
+// With a usage plan, your chats go to an account under its 5-hour stop: the first
+// of those the plan lists under "you", else the one with the most usage left.
+// Over the stop everywhere: as without a plan. Chats may use the reserve.
+export function pickChatAccount(names, usage, plan = readPlan(), now = Date.now()) {
+  if (!plan) return pickAccount(names, usage, now);
+  const under = names.filter((n) => qualifies(n, usage[n], plan, { now }));
+  if (!under.length) return pickAccount(names, usage, now);
+  return (Array.isArray(plan.you) ? plan.you : []).find((n) => under.includes(n)) || pickAccount(under, usage, now);
 }
 
 // ---- the launcher ----
@@ -423,6 +426,15 @@ export async function launch({ forced = null, args = [], before = () => {} }) {
     else env.CLAUDE_CONFIG_DIR = configDir(account);
     return passThrough(args, cwd, env);
   }
+  // the plan's model for chats, unless you named one; never one the plan rules out
+  const plan = readPlan();
+  const model = args.find((a, i) => a.startsWith("--model=") || args[i - 1] === "--model");
+  const asked = model?.startsWith("--model=") ? model.slice(8) : model;
+  if (asked && !allowedModel(asked, plan)) {
+    say(`${c.red("✗")} The usage plan rules out ${asked} (models.never).`);
+    return 1;
+  }
+  if (!asked && plan?.models?.chat && allowedModel(plan.models.chat, plan)) args = ["--model", plan.models.chat, ...args];
   let account = forced;
   const at = args.findIndex((a) => a === "--resume" || a === "-r");
   const resumed = at >= 0 && args[at + 1] && !args[at + 1].startsWith("-") ? args[at + 1] : null;
@@ -430,7 +442,7 @@ export async function launch({ forced = null, args = [], before = () => {} }) {
     const usage = await usageOf(names);
     // a resumed chat stays on the account it is marked with while that one has usage left
     const owner = resumed && chatOwner({ dir: cwd, id: resumed, accounts: names });
-    account = owner && !limitedUntil(usage[owner]) ? owner : pickAccount(names, usage);
+    account = owner && !limitedUntil(usage[owner]) ? owner : pickChatAccount(names, usage, plan);
   }
   if (process.env.MULTI_CLAWD_VERBOSE) say(`${c.dim("claude on")} ${badge(account)}`);
   // moving needs the terminal: a -p run with a piped prompt can't be replayed
@@ -479,7 +491,7 @@ export async function launch({ forced = null, args = [], before = () => {} }) {
     const until = (n) => Math.max(limitedUntil(usage[n]), limitedAt[n] > Date.now() ? limitedAt[n] : 0);
     let next = names.filter((n) => n !== from && !until(n));
     if (next.length) {
-      next = pickAccount(next, usage);
+      next = pickChatAccount(next, usage, plan);
       say(`${c.cyan("→")} ${badge(next)} ${c.dim(`(${labelOf(from)} at limit, resets ${clock(limitedAt[from])})`)}`);
     } else {
       // every account is out: wait for the first reset, then go on there
