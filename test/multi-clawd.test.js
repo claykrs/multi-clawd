@@ -1036,3 +1036,13 @@ test("another session's limit line in the same folder doesn't end this one", asy
     assert.doesNotMatch(out.stdout, /--resume/, kind);
   }
 });
+
+test("goal --help prints usage instead of starting a lead, and other flags are rejected", () => {
+  const help = launcher(["goal", "--help"]);
+  assert.equal(help.status, 0, help.stderr);
+  assert.match(help.stdout, /multi-clawd goal "\.\.\."/);
+  assert.doesNotMatch(help.stdout, /leads/);
+  const bad = launcher(["goal", "--bogus"]);
+  assert.notEqual(bad.status, 0);
+  assert.match(bad.stderr, /Unknown option "--bogus"/);
+});

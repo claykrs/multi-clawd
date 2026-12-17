@@ -390,15 +390,19 @@ const GOAL_RULES = `
 Work on this until it's completely done, without asking the user anything: nobody will answer. Use your crew for parts that can run in parallel, review and test everything, merge what's good, and finish with a short report of what was done and anything left over.`;
 
 async function goal(rest) {
-  const repo = needRepo();
+  if (rest.some((a) => a === "--help" || a === "-h")) {
+    return console.log(`multi-clawd goal "..." [--as <name>]\n  A lead works on the goal in this repo until it's done, with no chat. --as picks the leading account (default: main).`);
+  }
   let as = "main";
   let text = null;
   for (let i = 0; i < rest.length; i++) {
     if (rest[i] === "--as") as = one.accountNamed(rest[++i]) || rest[i];
+    else if (rest[i].startsWith("-")) throw new Error(`Unknown option "${rest[i]}". See: multi-clawd goal --help`);
     else if (text === null) text = rest[i];
     else throw new Error(`Put the goal in quotes: multi-clawd goal "add a shop with tests"`);
   }
   if (!text) throw new Error(`What should the crew do? For example: multi-clawd goal "add a shop with tests"`);
+  const repo = needRepo();
   const env = { ...process.env };
   if (as === "main") delete env.CLAUDE_CONFIG_DIR;
   else {
