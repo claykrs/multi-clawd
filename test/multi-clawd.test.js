@@ -719,8 +719,12 @@ test("clean removes finished agents' worktrees, branches and records, and keeps 
   const repo = crew.repoAt(makeRepo());
   const merged = crew.launch(crew.createTask(repo, { prompt: "merge me", account: "main" }));
   const left = crew.launch(crew.createTask(repo, { prompt: "leave me", account: "main" }));
-  await crew.wait(repo, [merged.id, left.id], { timeoutMs: 30000, pollMs: 200 });
+  const byHand = crew.launch(crew.createTask(repo, { prompt: "merged by hand", account: "main" }));
+  await crew.wait(repo, [merged.id, left.id, byHand.id], { timeoutMs: 30000, pollMs: 200 });
   assert.equal(crew.merge(repo, merged.id).ok, true);
+  // merged with git by hand: the record still says done or stopped, git says merged
+  execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", "merge", "-q", "-s", "ours", "-m", "by hand", byHand.branch], { cwd: repo.main });
+  crew.writeTask({ ...crew.listTasks(repo).find((t) => t.id === byHand.id), status: "stopped" });
   // an old-style account worktree that's fully merged
   execFileSync("git", ["worktree", "add", "-q", "-b", "clawd/alt", path.join(path.dirname(repo.main), "game.alt")], { cwd: repo.main });
 
@@ -736,6 +740,61 @@ test("clean removes finished agents' worktrees, branches and records, and keeps 
   assert.equal(everything.kept.length, 0);
   assert.ok(!fs.existsSync(left.worktree));
   assert.equal(crew.listTasks(repo).length, 0);
+});
+
+test("clean also removes branches merged by squash or rebase, and judges from inside a worktree", async () => {
+  const crew = await import("../src/crew.js");
+  const dir = fs.realpathSync(tmp("clean-merge-"));
+  const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => !k.startsWith("GIT_")));
+  const g = (cwd, ...a) => execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", ...a], { cwd, env, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }).trim();
+  const main = path.join(dir, "game");
+  fs.mkdirSync(main);
+  g(main, "init", "-q", "-b", "main");
+  fs.writeFileSync(path.join(main, "a"), "1");
+  g(main, "add", "-A");
+  g(main, "commit", "-qm", "init");
+  const wt = (b) => {
+    const d = path.join(dir, `game.${b.replace("/", "-")}`);
+    g(main, "worktree", "add", "-q", "-b", b, d);
+    fs.writeFileSync(path.join(d, b.replace("/", "_")), "x");
+    g(d, "add", "-A");
+    g(d, "commit", "-qm", b);
+    return d;
+  };
+  for (const b of ["clawd/ff", "clawd/mc", "clawd/sq", "clawd/rb"]) wt(b);
+  const open = wt("clawd/open");
+  g(main, "merge", "-q", "--ff-only", "clawd/ff");
+  g(main, "merge", "-q", "--no-ff", "-m", "mc", "clawd/mc");
+  g(main, "merge", "-q", "--squash", "clawd/sq");
+  g(main, "commit", "-qm", "squash");
+  g(main, "cherry-pick", "clawd/rb");
+  // run from inside the unmerged agent's worktree: still judged against main
+  const repo = crew.repoAt(open);
+  const out = crew.clean(repo);
+  assert.equal(out.branches, 4);
+  assert.equal(g(main, "branch", "--format=%(refname:short)").split("\n").sort().join(), "clawd/open,main");
+});
+
+test("doctor warns when profiles' settings.json is no longer hard-linked to the shared one", async () => {
+  const { profiles, paths, doctor } = await load();
+  profiles.add("a", { copySetup: false });
+  profiles.add("b", { copySetup: false });
+  const link = (n) => {
+    const f = path.join(paths.codeDir(n), "settings.json");
+    fs.rmSync(f, { force: true });
+    fs.linkSync(path.join(main, "settings.json"), f);
+    return f;
+  };
+  link("a");
+  const b = link("b");
+  const bad = () => doctor().problems.filter((p) => /hard-linked/.test(p.message));
+  assert.equal(bad().length, 0);
+  // an editor that saves by replacing the file breaks the link
+  fs.rmSync(b);
+  fs.writeFileSync(b, '{"theme":"dark"}');
+  assert.equal(bad().length, 1);
+  assert.equal(bad()[0].profile, "b");
+  assert.match(bad()[0].message, /ln |mklink/);
 });
 
 test("login signs a profile in, and catches signing in as an account that's already used", async () => {

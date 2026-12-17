@@ -357,17 +357,31 @@ function removeWorktree(repo, task) {
   tryGit(repo.main, "branch", "-D", task.branch);
 }
 
+// Whether a branch's work is already in the lead's checkout: merged (fast-forward
+// or merge commit), rebased/cherry-picked (every patch is there), or squashed
+// (merging it again would change nothing). Judged against the main checkout's
+// HEAD, not the current folder's, which may itself be an agent's worktree.
+export function isMerged(repo, branch) {
+  const head = tryGit(repo.main, "rev-parse", "HEAD");
+  if (!head) return false;
+  if (tryGit(repo.main, "merge-base", "--is-ancestor", branch, head) !== null) return true;
+  const cherry = tryGit(repo.main, "cherry", head, branch);
+  if (cherry !== null && !/^\+/m.test(cherry)) return true;
+  const tree = tryGit(repo.main, "merge-tree", "--write-tree", head, branch);
+  return tree !== null && tree === tryGit(repo.main, "rev-parse", `${head}^{tree}`);
+}
+
 // Tidy up after the crew: worktrees, branches and records of tasks that are
 // merged or thrown away, merged leftovers from older versions, and git's own
 // stale worktree entries. Unmerged work is kept unless `all`. Running tasks
 // are never touched.
 export function clean(repo, { all = false } = {}) {
   const out = { worktrees: 0, branches: 0, records: 0, kept: [] };
-  const head = git(repo.top, "rev-parse", "HEAD");
-  const merged = (branch) => tryGit(repo.main, "merge-base", "--is-ancestor", branch, head) !== null;
+  const merged = (branch) => isMerged(repo, branch);
   for (const task of listTasks(repo)) {
     if (task.status === "running" || task.status === "queued") continue;
-    const finished = task.status === "merged" || task.status === "discarded";
+    // a task merged by hand (git merge, a squash) still says done or stopped: trust git
+    const finished = task.status === "merged" || task.status === "discarded" || merged(task.branch);
     if (!finished && !all) {
       if (fs.existsSync(task.worktree)) out.kept.push(task);
       continue;
