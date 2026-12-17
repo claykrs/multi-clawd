@@ -413,12 +413,15 @@ const isDir = (dir) => {
   }
 };
 
-// The chat `args` resume (--resume <id>, or -c: the newest one) copied from folder `from` to `to` on
-// every account that has it, same id; returns the args, -c turned into --resume <that id>.
+// The chat `args` resume (--resume <id>, or -c: the newest one in either folder) copied from folder
+// `from` to `to` on every account that has it, same id; returns the args, -c turned into --resume <that
+// id> and relative paths given to flags made full (they meant `from`).
+const PATH_FLAGS = new Set(["--add-dir", "--mcp-config", "--settings"]);
 function bringChat(args, names, from, to) {
+  args = args.map((a, i) => (PATH_FLAGS.has(args[i - 1]) && !path.isAbsolute(a) && fs.existsSync(path.resolve(from, a)) ? path.resolve(from, a) : a));
   const cont = args.findIndex((a) => a === "-c" || a === "--continue");
   if (cont >= 0) {
-    const newest = names.map((n) => latestChat(n, from)).filter(Boolean).sort((a, b) => b.mtime - a.mtime)[0];
+    const newest = names.flatMap((n) => [latestChat(n, from), latestChat(n, to)]).filter(Boolean).sort((a, b) => b.mtime - a.mtime)[0];
     args = newest ? args.flatMap((a, i) => (i === cont ? ["--resume", newest.id] : [a])) : args.filter((_, i) => i !== cont);
   }
   const at = args.findIndex((a) => a === "--resume" || a === "-r");

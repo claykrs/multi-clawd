@@ -1191,6 +1191,24 @@ test("a session started in the home folder runs in the stand-in folder, so no st
   out = launcher(["claude", "-c"], { MULTI_CLAWD_HOME_STANDIN: standIn }, home);
   assert.equal(out.status, 0, out.stderr);
   assert.match(out.stdout, new RegExp(`RAN main --resume ${id}`));
+  // the chat went on in the stand-in: resuming it from home again keeps that, not home's older copy
+  const there = path.join(key("main", standIn), `${id}.jsonl`);
+  fs.appendFileSync(there, `${JSON.stringify({ type: "user", sessionId: id, said: "later" })}\n`);
+  fs.utimesSync(there, new Date(), new Date(Date.now() + 120000));
+  out = launcher(["claude", "--resume", id], { MULTI_CLAWD_HOME_STANDIN: standIn }, home);
+  assert.equal(out.status, 0, out.stderr);
+  assert.match(fs.readFileSync(there, "utf8"), /later/);
+  // -c from home after a session in the stand-in continues that session
+  const later = "99999999-2222-3333-4444-555555555555";
+  fs.writeFileSync(path.join(key("main", standIn), `${later}.jsonl`), `${JSON.stringify({ type: "user", sessionId: later })}\n`);
+  fs.utimesSync(path.join(key("main", standIn), `${later}.jsonl`), new Date(), new Date(Date.now() + 300000));
+  out = launcher(["claude", "-c"], { MULTI_CLAWD_HOME_STANDIN: standIn }, home);
+  assert.equal(out.status, 0, out.stderr);
+  assert.match(out.stdout, new RegExp(`RAN main --resume ${later}`));
+  // a relative path given to a flag still means the home folder's file
+  fs.writeFileSync(path.join(home, "mcp.json"), "{}");
+  out = launcher(["claude", "--mcp-config", "mcp.json", "hi"], { MULTI_CLAWD_HOME_STANDIN: standIn }, home);
+  assert.ok(out.stdout.includes(`--mcp-config ${path.join(home, "mcp.json")} hi`), out.stdout);
   // any other folder is left as it is
   out = launcher(["claude", "fix it"], { MULTI_CLAWD_HOME_STANDIN: standIn });
   assert.doesNotMatch(out.stderr, /continuing in/);
