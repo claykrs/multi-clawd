@@ -397,7 +397,10 @@ async function goal(rest) {
   let as = null;
   let text = null;
   for (let i = 0; i < rest.length; i++) {
-    if (rest[i] === "--as") as = one.accountNamed(rest[++i]) || rest[i];
+    if (rest[i] === "--as") {
+      if (!rest[i + 1]) throw new Error("Which profile? For example: multi-clawd goal \"...\" --as work");
+      as = one.accountNamed(rest[++i]) || rest[i];
+    }
     else if (rest[i].startsWith("-")) throw new Error(`Unknown option "${rest[i]}". See: multi-clawd goal --help`);
     else if (text === null) text = rest[i];
     else throw new Error(`Put the goal in quotes: multi-clawd goal "add a shop with tests"`);

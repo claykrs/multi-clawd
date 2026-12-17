@@ -59,7 +59,7 @@ const TOOLS = [
         description: { type: "string", description: "A short (3-5 word) description of the task." },
         prompt: { type: "string", description: "The task for the agent: goal, files, constraints, and how to check the work." },
         subagent_type: { type: "string", description: "Run as one of your agent types (for example a reviewer or tester); accounts lists them. Leave out for a general agent." },
-        model: { type: "string", description: "sonnet, opus, haiku or a full model id. A faster model for simple tasks, the strongest for hard ones. Leave out for the account's default." },
+        model: { type: "string", description: "sonnet, opus, haiku or a full model id. A faster model for simple tasks, the strongest for hard ones. Leave out for the default: the usage plan's crew model when a plan exists, else the account's own." },
         account: { type: "string", description: "A specific account. Leave out to pick automatically: other accounts first, then the least busy." },
         visible: { type: "boolean", description: "Open a terminal tab that shows the agent working live. Default false." },
       },

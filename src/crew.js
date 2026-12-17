@@ -219,7 +219,7 @@ export function createTask(repo, { prompt, title, account, lead, base, isSignedI
   if (!prompt?.trim()) throw new Error("The task needs a prompt.");
   if (agentType && !SAFE.test(agentType)) throw new Error(`"${agentType}" isn't an agent type name.`);
   const plan = readPlan();
-  model = model || plan?.models?.crew;
+  model = model || (agentType ? undefined : plan?.models?.crew); // agent types keep their own model
   if (model && !SAFE.test(model)) throw new Error(`"${model}" isn't a model name.`);
   if (model && !allowedModel(model, plan)) throw new Error(`The usage plan rules out ${model} (models.never).`);
   const id = `${Date.now().toString(36).slice(-5)}${crypto.randomBytes(2).toString("hex")}`;

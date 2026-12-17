@@ -2,6 +2,7 @@
 // It writes a file named after the account and the task, then reports.
 //   FAKE_LIMITED=alt,work   those accounts answer with a usage-limit error
 //   FAKE_LIMITED_FILE=path  same, read from that file on each run (tests change it mid-task)
+//   FAKE_LIMIT_RESET_AT=1764200000  (with FAKE_LIMITED*) the limit error says when it lifts, epoch seconds
 //   FAKE_DELAY_MS=5000      take that long
 //   FAKE_INTERACTIVE=1      act like an interactive session instead: print "RAN <account> <args>", write
 //                           the transcript, and if the account is in FAKE_LIMITED (and this isn't a
@@ -82,7 +83,7 @@ process.stdin.on("end", async () => {
     limited += "," + fs.readFileSync(process.env.FAKE_LIMITED_FILE, "utf8");
   } catch {}
   if (limited.split(",").map((s) => s.trim()).includes(account)) {
-    say({ type: "result", is_error: true, result: "Claude AI usage limit reached", session_id: session });
+    say({ type: "result", is_error: true, result: "Claude AI usage limit reached" + (process.env.FAKE_LIMIT_RESET_AT ? `|${process.env.FAKE_LIMIT_RESET_AT}` : ""), session_id: session });
     process.exit(1);
   }
   await new Promise((r) => setTimeout(r, Number(process.env.FAKE_DELAY_MS || 0)));

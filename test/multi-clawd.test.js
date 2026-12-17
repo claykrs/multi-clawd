@@ -1287,3 +1287,69 @@ test("goal with a usage plan leads on an account the plan lets background work u
     out = launcher(["goal", "ship it"], {}, dir);
     assert.match(out.stdout, /alt leads game/, out.stderr);
   }));
+
+test("after a limit wait, a usage plan keeps the task waiting until it lets an account in", async () => {
+  crewSetup();
+  const limitFile = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "mc-limit-")), "limited.txt");
+  fs.writeFileSync(limitFile, "main,alt");
+  process.env.FAKE_LIMITED_FILE = limitFile;
+  process.env.MULTI_CLAWD_LIMIT_WAIT_MS = "300";
+  process.env.FAKE_LIMIT_RESET_AT = String(Math.ceil(Date.now() / 1000) + 2);
+  try {
+    const { profiles } = await load();
+    const crew = await import("../src/crew.js");
+    profiles.add("alt");
+    cacheUsage({ main: figures(10), alt: figures(10, 95) }); // alt's week is into the reserve
+    writePlan(PLAN);
+    const repo = crew.repoAt(makeRepo());
+    const task = crew.launch(crew.createTask(repo, { prompt: "night work", account: "alt" }));
+    const deadline = Date.now() + 20000;
+    while (!crew.getTask(repo, task.id).waitingUntil) {
+      assert.ok(Date.now() < deadline, "task never started waiting");
+      await new Promise((r) => setTimeout(r, 100));
+    }
+    fs.writeFileSync(limitFile, ""); // the limits lift, but the plan still holds alt back
+    await new Promise((r) => setTimeout(r, 4500));
+    assert.equal(crew.getTask(repo, task.id).status, "running");
+    cacheUsage({ alt: figures(10, 10) }); // the plan lets alt in
+    const { tasks } = await crew.wait(repo, [task.id], { timeoutMs: 30000, pollMs: 200 });
+    assert.equal(tasks[0].status, "done", tasks[0].error);
+  } finally {
+    delete process.env.FAKE_LIMITED_FILE;
+    delete process.env.MULTI_CLAWD_LIMIT_WAIT_MS;
+    delete process.env.FAKE_LIMIT_RESET_AT;
+  }
+});
+
+test("usage plan lists accept labels; background needs figures; chats rank figureless accounts last", async () => {
+  crewSetup();
+  const { profiles } = await load();
+  const { qualifies } = await import("../src/plan.js");
+  const { pickChatAccount } = await import("../src/one.js");
+  profiles.add("alt");
+  const reg = await import("../src/registry.js");
+  const data = reg.load();
+  data.labels = { alt: "ben" };
+  reg.save(data);
+  assert.equal(qualifies("alt", figures(10), { background: ["ben"] }, { background: true }), true);
+  assert.equal(qualifies("main", figures(10), { background: ["ben"] }, { background: true }), false);
+  assert.equal(qualifies("alt", null, { background: ["alt"] }, { background: true }), false);
+  const plan = { you: ["ben", "main"] };
+  assert.equal(pickChatAccount(["main", "alt"], { main: figures(10) }, plan), "main"); // alt has no figures
+  assert.equal(pickChatAccount(["main", "alt"], { main: figures(10), alt: figures(50) }, plan), "alt");
+});
+
+test("the plan's crew model skips agent types; --fallback-model respects models.never; goal --as needs a value", () =>
+  withoutGitEnv(async () => {
+    crewSetup();
+    const crew = await import("../src/crew.js");
+    const repo = crew.repoAt(makeRepo());
+    writePlan(PLAN);
+    assert.equal(crew.createTask(repo, { prompt: "a", account: "main", agentType: "reviewer" }).model, null);
+    for (const args of [["--fallback-model", "fable"], ["--fallback-model=fable"]]) {
+      const out = launcher(["claude", ...args, "hi"]);
+      assert.match(out.stderr, /usage plan rules out fable/);
+    }
+    const out = launcher(["goal", "x", "--as"], {}, makeRepo());
+    assert.match(out.stderr, /Which profile\?/);
+  }));

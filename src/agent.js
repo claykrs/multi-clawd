@@ -12,6 +12,7 @@ import { codeDir } from "./paths.js";
 import { moveChat } from "./chats.js";
 import { finished, notify } from "./notify.js";
 import { commitLeftovers, logFile, pickAccount, readHandoff, readTask, writeTask } from "./crew.js";
+import { readPlan } from "./plan.js";
 import { repoAt } from "./repo.js";
 import { claudeLine } from "./one.js";
 
@@ -220,11 +221,18 @@ export async function runAgent(dir) {
             writeTask(task);
             return;
           }
-        } while (!freeAccount(repo) && names.every((a) => resetAt(a) > Date.now()) && task.waitedMs <= MAX_LIMIT_WAIT_MS);
+          // with a usage plan, keep polling until the plan lets an account in
+        } while (!freeAccount(repo) && (readPlan() || names.every((a) => resetAt(a) > Date.now())) && task.waitedMs <= MAX_LIMIT_WAIT_MS);
         task = { ...readTask(dir), waitingUntil: null };
         waitedNow = true;
         // an account that's free now (maybe one this task never tried), else the one whose limit lifted first
-        next = freeAccount(repo) || names.sort((a, b) => resetAt(a) - resetAt(b))[0];
+        next = freeAccount(repo) || (readPlan() ? null : names.sort((a, b) => resetAt(a) - resetAt(b))[0]);
+        if (!next) {
+          task.status = "failed";
+          task.error = "Waited for the usage plan to free an account, and none did.";
+          writeTask(task);
+          return;
+        }
       }
       commitLeftovers(task.worktree, `crew: work in progress (${task.account} hit its usage limit)`);
       if (waitedNow) task.notes.push(`every account hit its usage limit; waited, then continued on ${next}`);

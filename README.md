@@ -113,7 +113,8 @@ An optional `plan.json` in multi-clawd's folder (or the file `MULTI_CLAWD_PLAN` 
 
 - **Your chats** (`claude`) start on an account under its 5-hour stop: the first one `you` lists, else the one with the most usage left. They may use the reserve. When every account is past the stop, they pick as without a plan. With no `--model`, they run on `models.chat`.
 - **Background work** (crew agents and `goal`) only uses an account under its 5-hour stop, with more of the week left than `reserve` %, and listed in `background` (when that is set). When an account's week resets within `spendDownHours`, the reserve drops to `spendDownReserve`, so usage that would expire anyway gets used. Agents run on `models.crew` unless the lead names a model. Naming an account outright skips the plan.
-- A model in `models.never` is refused everywhere.
+- `you` and `background` take account names (`main`, `alt`, `sam`) or labels (`john`, `ben`, `kelly`). An account with no usage figures doesn't count for background work, and chats put it after accounts that have figures. Agent types keep their own model; `models.crew` applies only when the lead names neither a model nor an agent type. A task that waited out a usage limit keeps waiting (up to 12 hours) until the plan lets an account in.
+- A model in `models.never` is refused everywhere, also as `--fallback-model`.
 
 The figures come from the usage cache the hub and status line keep.
 

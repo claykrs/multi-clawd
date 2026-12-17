@@ -14,7 +14,7 @@ import { chatOwner, claimChat, configDir, moveChat, projectKey } from "./chats.j
 import { accounts } from "./crew.js";
 import { resetTime } from "./agent.js";
 import { appHome, binDir, isWindows, samePlace } from "./paths.js";
-import { allowedModel, qualifies, readPlan, usageFile, used } from "./plan.js";
+import { accountNamed, allowedModel, planAccounts, qualifies, readPlan, usageFile, used } from "./plan.js";
 import * as registry from "./registry.js";
 import { c, hex } from "./ui.js";
 
@@ -79,15 +79,7 @@ export function spawnClaude(args, options) {
 // What you call each account: profiles.json's "labels" ({"main": "john"}), else its own name.
 export const labelOf = (name) => registry.load().labels?.[name] || name;
 
-// "john" or "alt" -> the account's name, or null
-export function accountNamed(text) {
-  if (!text) return null;
-  const reg = registry.load();
-  const byLabel = Object.entries(reg.labels || {}).find(([, label]) => label === text);
-  if (byLabel) return byLabel[0];
-  if (text === "main" || reg.profiles[text]?.code) return text;
-  return null;
-}
+export { accountNamed };
 
 const STALE_MS = 10 * 60 * 1000;
 
@@ -179,7 +171,8 @@ export function pickChatAccount(names, usage, plan = readPlan(), now = Date.now(
   if (!plan) return pickAccount(names, usage, now);
   const under = names.filter((n) => qualifies(n, usage[n], plan, { now }));
   if (!under.length) return pickAccount(names, usage, now);
-  return (Array.isArray(plan.you) ? plan.you : []).find((n) => under.includes(n)) || pickAccount(under, usage, now);
+  // an account with no figures comes after ones with, even if the plan lists it
+  return planAccounts(plan.you).find((n) => under.includes(n) && usage[n]) || pickAccount(under, usage, now);
 }
 
 // ---- the launcher ----
@@ -432,6 +425,12 @@ export async function launch({ forced = null, args = [], before = () => {} }) {
   const asked = model?.startsWith("--model=") ? model.slice(8) : model;
   if (asked && !allowedModel(asked, plan)) {
     say(`${c.red("✗")} The usage plan rules out ${asked} (models.never).`);
+    return 1;
+  }
+  const fb = args.find((a, i) => a.startsWith("--fallback-model=") || args[i - 1] === "--fallback-model");
+  const fallback = fb?.startsWith("--fallback-model=") ? fb.slice(17) : fb;
+  if (fallback && !allowedModel(fallback, plan)) {
+    say(`${c.red("✗")} The usage plan rules out ${fallback} (models.never).`);
     return 1;
   }
   if (!asked && plan?.models?.chat && allowedModel(plan.models.chat, plan)) args = ["--model", plan.models.chat, ...args];
